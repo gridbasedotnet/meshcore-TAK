@@ -6,18 +6,19 @@
 #   2. Unzip into ./sdk/ so that sdk/main.jar, sdk/android_keystore and
 #      sdk/atak-gradle-takdev.jar exist. (sdk/ is gitignored.)
 
+# NOTE: use ABSOLUTE paths — relative paths resolve inconsistently in the takdev plugin.
 sdk.dir=<path to your Android SDK>
-takdev.plugin=./sdk/atak-gradle-takdev.jar
-sdkPath=./sdk
+takdev.plugin=<absolute path to repo>/sdk/atak-gradle-takdev.jar
+sdkPath=<absolute path to repo>/sdk
 
-# Signing — generate a keystore once (paths should be relative):
+# Signing — generate a keystore once (use ABSOLUTE paths; relative resolves against app/):
 #   keytool -genkey -v -keystore debug.keystore -alias meshcore-tak \
 #           -keyalg RSA -keysize 2048 -validity 10000
-takDebugKeyFile=./debug.keystore
+takDebugKeyFile=<absolute path to repo>/debug.keystore
 takDebugKeyFilePassword=<password>
 takDebugKeyAlias=meshcore-tak
 takDebugKeyPassword=<password>
-takReleaseKeyFile=./release.keystore
+takReleaseKeyFile=<absolute path to repo>/release.keystore
 takReleaseKeyFilePassword=<password>
 takReleaseKeyAlias=meshcore-tak
 takReleaseKeyPassword=<password>

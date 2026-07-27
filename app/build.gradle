@@ -80,6 +80,22 @@ allprojects {
     }
 }
 
+// Script-level copy of the buildscript-local helper: the signingConfigs block below cannot
+// reach a `def` declared inside buildscript{} (closure-local scope), which surfaces as the
+// misleading "No signature of method: android()" build failure.
+ext.getValueFromPropertiesFile = { propFile, key ->
+    if(!propFile.isFile() || !propFile.canRead())
+        return null
+    def prop = new Properties()
+    def reader = propFile.newReader()
+    try {
+        prop.load(reader)
+    } finally {
+        reader.close()
+    }
+    return prop.get(key)
+}
+
 apply plugin: 'com.android.application'
 apply plugin: 'atak-takdev-plugin'
 
