@@ -123,6 +123,7 @@ workflows:
       - name: Assemble CIV debug APK per ATAK version
         script: |
           set -e
+          mkdir -p dist
           for VER in $ATAK_SDK_VERSIONS; do
             API=$(echo $VER | cut -d. -f1-3)
             echo "=== assembling against ATAK-CIV $VER (API $API) ==="
@@ -130,13 +131,16 @@ workflows:
               -Ptakdev.plugin=$CM_BUILD_DIR/sdk-$VER/atak-gradle-takdev.jar \
               -PsdkPath=$CM_BUILD_DIR/sdk-$VER \
               assembleCivDebug
+            # Harvest immediately: AGP owns the variant output dir and the next axis's
+            # build deletes APKs that don't belong to it (this is how a matrix run once
+            # shipped only its last axis).
+            cp app/build/outputs/apk/civ/debug/*-$API-civ-debug.apk dist/
           done
-          ls -la app/build/outputs/apk/civ/debug/
+          ls -la dist/
       - name: Bundle plugin APKs + pairing notes
         script: |
           set -e
-          mkdir -p dist
-          cp app/build/outputs/apk/civ/debug/*.apk dist/
+          test -n "$(ls dist/*.apk)"
           SHORT=$(echo $CM_COMMIT | cut -c1-9)
           cat > dist/PAIRING.md <<'EOF'
           # Which APK goes with which ATAK?
