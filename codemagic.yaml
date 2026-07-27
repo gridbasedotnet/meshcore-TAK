@@ -24,6 +24,7 @@ workflows:
       cache_paths:
         - ~/.gradle/caches
         - ~/atak-sdk-cache
+        - ~/android-sdk
     triggering:
       events:
         - push
@@ -33,8 +34,33 @@ workflows:
     scripts:
       - name: Install Android platform 26 + build-tools 30.0.2
         script: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-26" "build-tools;30.0.2" > /dev/null
+          set -e
+          # sdkmanager is not on PATH on Codemagic Linux images; find it or bootstrap it.
+          SDK_DIR="${ANDROID_SDK_ROOT:-$HOME/android-sdk}"
+          if [ ! -w "$SDK_DIR" ]; then
+            SDK_DIR="$HOME/android-sdk"
+          fi
+          mkdir -p "$SDK_DIR"
+          SDKMANAGER=""
+          for c in "$(command -v sdkmanager || true)" \
+                   "$SDK_DIR"/cmdline-tools/*/bin/sdkmanager \
+                   "$SDK_DIR"/tools/bin/sdkmanager; do
+            if [ -n "$c" ] && [ -x "$c" ]; then SDKMANAGER="$c"; break; fi
+          done
+          if [ -z "$SDKMANAGER" ]; then
+            curl -sL --fail -o /tmp/clt.zip \
+              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            rm -rf /tmp/clt && unzip -q /tmp/clt.zip -d /tmp/clt
+            mkdir -p "$SDK_DIR/cmdline-tools"
+            rm -rf "$SDK_DIR/cmdline-tools/latest"
+            mv /tmp/clt/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          echo "using sdkmanager: $SDKMANAGER (sdk root: $SDK_DIR)"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-26" "build-tools;30.0.2" > /dev/null
+          # Hand the resolved SDK path to the local.properties step.
+          echo "SDK_DIR=$SDK_DIR" >> $CM_ENV
       - name: Fetch ATAK-CIV 4.6.0.5 SDK (cached)
         script: |
           set -e
@@ -56,7 +82,7 @@ workflows:
           set -e
           echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$CM_BUILD_DIR/debug.keystore"
           cat > "$CM_BUILD_DIR/local.properties" <<EOF
-          sdk.dir=$ANDROID_SDK_ROOT
+          sdk.dir=$SDK_DIR
           takdev.plugin=$CM_BUILD_DIR/sdk/atak-gradle-takdev.jar
           sdkPath=$CM_BUILD_DIR/sdk
           takDebugKeyFile=$CM_BUILD_DIR/debug.keystore
