@@ -1,0 +1,28 @@
+# Android / Gradle
+*.iml
+.gradle/
+local.properties
+.idea/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# ATAK SDK artifacts — obtained separately, never committed
+sdk/
+*.keystore
+*.jks
+espresso.zip
+atak-gradle-takdev.jar
+main.jar
+
+# Signing configs
+signing.properties
+
+# OS noise
+.DS_Store
+Thumbs.db
