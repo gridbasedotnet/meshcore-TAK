@@ -88,13 +88,29 @@ Decision deferred until the MeshCore protocol sources are reviewed.
 - **Native fragmentation: none usable.** `PAYLOAD_TYPE_MULTIPART` is ACK-bundling only; our
   fragment header lives inside the datagram payload, app-layer.
 
+## Design inputs from the Meshtastic plugin (see docs/reference/meshtastic-plugin/)
+
+- **CoT tap:** `CommsMapComponent.registerPreSendProcessor()` for map→mesh;
+  `CotMapComponent.getInternalDispatcher().dispatch()` for mesh→map; `<__meshcore/>` detail
+  marker as the loop guard (their `__meshtastic` pattern).
+- **Schema:** adapt the TAKPacketV2 typed-variant schema (implicit PLI, ~14 typed codecs,
+  raw-detail fallback) — spec-only upstream on Android, but well designed and GPL-compatible.
+- **Fragmentation:** LT fountain codes (Robust Soliton) à la their FountainCodec, resized to
+  MeshCore's 167 B datagrams minus our inner header — rateless fits lossy flood meshes far
+  better than ARQ fragments.
+- **Their mistakes to avoid:** dual size-gates that silently drop 231-232 B payloads; no
+  central airtime governor (only per-transfer pacing); chat dedup commented out; PSK key
+  derivation without KDF; unbounded send threadpool.
+- **PLI cadence:** rate-limit self-PLI (default 300 s) *and* turn down ATAK's own reporting rate.
+
 ## Open questions
 
 - [x] SDK pin: **ATAK-CIV 4.6.0.5** (newest 4.x on public GitHub; API window 4.6.x).
       See docs/reference/atak/plugin-anatomy.md.
-- [ ] Fragmentation design for the generic CoT path: max fragments per event, reassembly timeout,
-      retransmit strategy (if any), and a hard size cap above which events are dropped with UX
-      feedback rather than flooding the mesh.
-- [ ] Inner payload header design: magic/version, sender ID (channel data has no sender field),
-      payload kind (PLI / GeoChat / fragmented CoT / future voice clip), fragment fields.
-- [ ] Airtime governor parameters (token bucket sized to regional duty-cycle limits).
+- [ ] Inner payload header layout: magic/version, sender ID (MeshCore channel data has no sender
+      field), payload kind, fountain-transfer fields — to be specified before first code.
+- [ ] Fountain parameters for 167 B frames: symbol size after header, K cap, overhead schedule,
+      ACK strategy (MeshCore group data has no acks — COMPLETE signal must be our own datagram).
+- [ ] Airtime governor parameters (token bucket sized to regional duty-cycle limits; MeshCore
+      exposes freq/bw/sf/cr in SELF_INFO to derive per-packet airtime).
+- [ ] Compression: zlib vs zstd-with-trained-dictionary — benchmark on real CoT fixtures.

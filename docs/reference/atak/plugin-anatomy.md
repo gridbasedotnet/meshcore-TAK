@@ -45,10 +45,9 @@ time with a user confirmation ("unofficial plugin") — fine for a community plu
   `com.atakmap.android.cot.CotMapComponent.getInternalDispatcher().dispatch(CotEvent)`
   (`CotMapComponent.java:1206-1212`). `getExternalDispatcher()` sends to configured outputs
   (TAK server etc.) — relevant for gateway mode later.
-- **Receive outbound/all CoT** (map → mesh):
-  `com.atakmap.comms.CotServiceRemote` — `connect()`, `setCotEventListener(CotEventListener)`
-  (`CotServiceRemote.java:120,187`). This is how the Meshtastic plugin taps PLI/chat traffic.
+- **Tap outgoing CoT** (map → mesh): `com.atakmap.comms.CommsMapComponent.getInstance()
+  .registerPreSendProcessor(...)` — every event ATAK is about to send. This is what the
+  Meshtastic plugin actually uses (see meshtastic-plugin/outbound-pipeline.md).
+- `com.atakmap.comms.CotServiceRemote` (`connect()`, `setCotEventListener`) — TAK-server-side
+  traffic; only needed for gateway mode.
 - CoT model classes: `com.atakmap.coremap.cot.event.CotEvent` et al. (in `main.jar`).
-
-Exact subscription strategy (which events, self-PLI cadence, GeoChat intents) to be pinned down
-when we study the Meshtastic plugin's usage patterns.
