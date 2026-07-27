@@ -103,6 +103,31 @@ Decision deferred until the MeshCore protocol sources are reviewed.
   derivation without KDF; unbounded send threadpool.
 - **PLI cadence:** rate-limit self-PLI (default 300 s) *and* turn down ATAK's own reporting rate.
 
+## Roadmap — v1 milestones (2026-07-27)
+
+Build order chosen so each milestone is independently testable and everything downstream plugs
+into the one before it:
+
+- [x] **M1 — MCTAK codec + golden fixtures.** Pure-JVM (Java 8, zero Android deps)
+      implementation of docs/payload-spec.md: header, all kinds, fountain code, compression,
+      ENC/OBJENC. Golden fixtures (§13.2) generated from it; spec leaves draft when they pass.
+      Unit-tested without hardware or a device.
+      *(Done 2026-07-27: `app/src/main/java/com/atakmap/android/meshcore/mctak/`, 41 tests,
+      fixtures in `docs/payload-spec-fixtures/` enforced by `FixtureVerifyTest`.)*
+- [ ] **M2 — BLE companion-protocol client.** The transport layer per
+      docs/protocol-notes.md: Nordic UART GATT, 176 B framing, connect/bond, `SELF_INFO`,
+      `CMD_SEND_CHANNEL_DATA` / `RESP_CODE_CHANNEL_DATA_RECV`, offline-queue drain.
+      Abstracted so USB serial can follow post-v1.
+- [ ] **M3 — CoT tap + runtime glue.** `registerPreSendProcessor()` outbound, internal
+      dispatcher inbound, `<__meshcore/>` loop guard, outbound classification (§10), dedup
+      tables (§9), airtime governor + priority queues (§8), transfer FSM (§6.4), prefs UI.
+- [ ] **M4 — On-air testing.** Two companion devices (bench), then field: PLI both ways,
+      direct chat + receipt, 4 KiB CoT at real loss, governor pacing/ETA — the §13.3 smoke
+      test, minus the second independent implementation.
+
+Post-v1 candidates live in their own section above; changelog policy: git history is the
+changelog until the first tagged release, then CHANGELOG.md starts.
+
 ## Open questions
 
 - [x] SDK pin: **ATAK-CIV 4.6.0.5** (newest 4.x on public GitHub; API window 4.6.x).
@@ -112,5 +137,7 @@ Decision deferred until the MeshCore protocol sources are reviewed.
       (S=149, K≤220, m*-calibrated schedule), raw-DEFLATE with reserved dictionary/zstd
       schemes, normative airtime governor, dedup/loop rules, IDENT/WHO identity kinds.
       Draft until golden fixtures (§13.2) are generated during implementation.
-- [ ] Golden fixture files (`datagrams/*.hex`, CDF vectors) — produce alongside the codec
-      implementation; spec becomes normative when they pass.
+- [x] Golden fixture files (`datagrams/*.hex`, CDF vectors) — generated 2026-07-27 into
+      `docs/payload-spec-fixtures/` by `FixtureGen` and byte-verified against the reference
+      implementation on every test run; spec v0.1 promoted draft → normative. Caveat: fixtures
+      come from a single implementation until the §13.3 interop smoke test runs.

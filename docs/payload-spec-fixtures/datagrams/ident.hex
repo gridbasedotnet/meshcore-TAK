@@ -1,0 +1,3 @@
+# IDENT. sender DEADBEEF seq 0x0106; ts 1800000000; caps 0x0009 (FRAG-rx|ENC); app_ver 0x01
+# (0.1); team Cyan role Team Member; callsign "VIPER-1"; uid_len 0 (derived uid MCTAK-deadbeef).
+544b0006deadbeef060100d2496b090001900756495045522d3100

@@ -1,0 +1,10 @@
+# PBKDF2 + GCM vectors (§11). Key derivation: PBKDF2-HMAC-SHA256,
+# 210000 iterations, 32 B, salt = UTF-8("MCTAK-kdf-v0:" + channel + ":" + key_id).
+passphrase=correct horse battery staple
+channel=tak-ops
+key_id=0
+key=3501260029bcfc803b241763da6ffe46e3d5f417d5440ce9866892553d886e40
+# ENC single-datagram vector: datagrams/enc_pli.hex uses this key.
+# OBJENC (§6.1): payload = UTF-8 "MCTAK OBJENC test payload", scheme 0,
+# sender DEADBEEF, transfer_id 0x1234 (AAD = DEADBEEF ‖ 3412), nonce 01…0c.
+objenc_object=000102030405060708090a0b0cf27c101c46f153b20a504b7596ec6d99e20ea97ac9032003f244ba30d3ccef340f33c8e43cfe547a2519c5a01b8a

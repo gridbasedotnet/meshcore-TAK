@@ -1,0 +1,3 @@
+# PLI (kind 0x01) — the Appendix A vector. sender DEADBEEF seq 0x0102; ts 1800000000; 51.5074000
+# −0.1278000; alt 36 m HAE; course 90°; speed 1.5 m/s; battery 85%; team Cyan role Team Member.
+544b0001deadbeef020100d2496bd067b31ed07fecff0c042d035590

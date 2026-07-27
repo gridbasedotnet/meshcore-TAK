@@ -1,0 +1,3 @@
+# RECEIPT rtype 1 (delivered). Recipient CAFEBABE (header sender, seq 0x0200) echoes author
+# DEADBEEF msg_id 0x00000007.
+544b0003cafebabe000201deadbeef07000000

@@ -1,0 +1,5 @@
+# ENC-wrapped Appendix A PLI (§11.2), 51 B. Header ENC bit set; key from kdf_gcm.txt (key_id 0);
+# nonce_rand 010203040506; nonce = DEADBEEF ‖ seq 0201 (LE) ‖ nonce_rand; AAD = the 10-byte
+# header.
+544b0101deadbeef0201000102030405066a942eeff381b4e3131269d8a8b07f3158f413a641e37cd708fdc67a4d02f2
+d58b91

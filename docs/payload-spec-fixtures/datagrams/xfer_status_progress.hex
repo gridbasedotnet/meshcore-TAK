@@ -1,0 +1,3 @@
+# XFER_STATUS progress. Reporter CAFEBABE seq 0x0203; transfer DEADBEEF/0x1234; crc_echo 0
+# (progress); received 19.
+544b0005cafebabe0302deadbeef341200000000001300

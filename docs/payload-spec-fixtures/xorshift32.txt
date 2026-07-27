@@ -1,0 +1,12 @@
+# xorshift32 (§6.3): per seed, the first 16 outputs (hex8, space-separated).
+# One PRNG step: x ^= x<<13; x ^= x>>>17; x ^= x<<5 — 32-bit, logical shift.
+seed 00000001
+00042021 04080601 9dcca8c5 1255994f 8ef917d1 2c6f5bd0 25b2331a 19f91cb2 77877125 add02374 9e6002cb 591c9737 b4b84b8a 04e3f8ae 0536aff5 c9c495b1
+seed 6d2b79f5
+40aec71f 91e00c19 9c0fe128 6570f69d 0fce02cc 3d6b45e7 ef266e8c 7c080117 f9713f42 0dbb11ce 9fde27ef 3f5ea5be 96cb190a 48ae5c1f e6924ca9 4fe05e6a
+seed deadbeef
+477d20b7 8e1d9142 ba8c2458 fee0503b 680e0348 a48db81b 6254ea5c 1cfdafb3 8878fdf6 6f08b4b5 4a5b273a f9327ce4 637a51d3 01448b13 94f2c300 5ec60c69
+seed 12345678
+87985aa5 155b24a3 4820f4c4 81b3ac98 703a0788 29a8e24d 89ca4f1d c5186e29 d37862a7 3ab14b11 69bf3df8 4e0f25f8 fcbe64a0 3565ea15 8cc6cec6 f6daad69
+seed ffffffff
+0003e01f fc07fdff 74bb9843 f1cc88da 7a28ee91 98a550ec 65a1ffb0 10ad81fb b2c487f2 65600b0f e43af8ef dfcfeafc 709f0d34 b60170a8 9a93a8e2 1e7c7b85

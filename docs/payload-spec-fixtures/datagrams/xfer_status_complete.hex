@@ -1,0 +1,3 @@
+# XFER_STATUS COMPLETE for the symbols_K28 transfer. Reporter CAFEBABE seq 0x0204; crc_echo =
+# the decoded object's trailing CRC-32 (anti-spoof, §6.5); received 28.
+544b0005cafebabe0402deadbeef3412dbca5e90011c00

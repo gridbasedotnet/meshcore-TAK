@@ -1,0 +1,3 @@
+# GEOCHAT scope 1 (direct). sender DEADBEEF seq 0x0104; dest CAFEBABE; msg_id 0x00000007; text
+# "psst".
+544b0002deadbeef040100d2496b0700000001cafebabe0470737374

@@ -1,0 +1,5 @@
+# CRC-32/ISO-HDLC (§1): input-hex ('-' = empty) then crc (hex8), per line.
+- 00000000
+313233343536373839 cbf43926
+4d4354414b 8c39fc06
+2101c54fd1d01ab22574cb378aaef5b10808911933b9eb4ff229a5e4db3e5714 ec9baf0b
