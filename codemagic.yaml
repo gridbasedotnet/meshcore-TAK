@@ -35,31 +35,27 @@ workflows:
       - name: Install Android platform 26 + build-tools 30.0.2
         script: |
           set -e
-          # sdkmanager is not on PATH on Codemagic Linux images; find it or bootstrap it.
-          SDK_DIR="${ANDROID_SDK_ROOT:-$HOME/android-sdk}"
-          if [ ! -w "$SDK_DIR" ]; then
-            SDK_DIR="$HOME/android-sdk"
+          # No sdkmanager: the image's copy needs Java 17+ while this build pins Java 11
+          # for Gradle 6.9.1. The two components are plain zips on dl.google.com — fetch
+          # and lay them out directly in our own (cached) SDK dir.
+          SDK_DIR="$HOME/android-sdk"
+          mkdir -p "$SDK_DIR/platforms" "$SDK_DIR/build-tools" "$SDK_DIR/licenses"
+          # Standard accepted-license hashes so AGP is satisfied if it wants anything else.
+          printf '\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n' \
+            > "$SDK_DIR/licenses/android-sdk-license"
+          if [ ! -d "$SDK_DIR/platforms/android-26" ]; then
+            curl -sL --fail -o /tmp/platform-26.zip \
+              https://dl.google.com/android/repository/platform-26_r02.zip
+            rm -rf /tmp/platform-26 && unzip -q /tmp/platform-26.zip -d /tmp/platform-26
+            mv /tmp/platform-26/* "$SDK_DIR/platforms/android-26"
           fi
-          mkdir -p "$SDK_DIR"
-          SDKMANAGER=""
-          for c in "$(command -v sdkmanager || true)" \
-                   "$SDK_DIR"/cmdline-tools/*/bin/sdkmanager \
-                   "$SDK_DIR"/tools/bin/sdkmanager; do
-            if [ -n "$c" ] && [ -x "$c" ]; then SDKMANAGER="$c"; break; fi
-          done
-          if [ -z "$SDKMANAGER" ]; then
-            curl -sL --fail -o /tmp/clt.zip \
-              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-            rm -rf /tmp/clt && unzip -q /tmp/clt.zip -d /tmp/clt
-            mkdir -p "$SDK_DIR/cmdline-tools"
-            rm -rf "$SDK_DIR/cmdline-tools/latest"
-            mv /tmp/clt/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
-            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -d "$SDK_DIR/build-tools/30.0.2" ]; then
+            curl -sL --fail -o /tmp/bt.zip \
+              https://dl.google.com/android/repository/build-tools_r30.0.2-linux.zip
+            rm -rf /tmp/bt && unzip -q /tmp/bt.zip -d /tmp/bt
+            mv /tmp/bt/* "$SDK_DIR/build-tools/30.0.2"
           fi
-          echo "using sdkmanager: $SDKMANAGER (sdk root: $SDK_DIR)"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-26" "build-tools;30.0.2" > /dev/null
-          # Hand the resolved SDK path to the local.properties step.
+          ls "$SDK_DIR/platforms/android-26/android.jar" "$SDK_DIR/build-tools/30.0.2/aapt2" > /dev/null
           echo "SDK_DIR=$SDK_DIR" >> $CM_ENV
       - name: Fetch ATAK-CIV 4.6.0.5 SDK (cached)
         script: |
