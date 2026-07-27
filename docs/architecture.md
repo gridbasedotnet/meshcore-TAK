@@ -69,12 +69,31 @@ Decision deferred until the MeshCore protocol sources are reviewed.
 - **ATAK baseline: 4.x SDK** for broad compatibility with fielded ATAK builds. Pin the exact
   4.x release once the ATAK sources are ingested; avoid 5.x-only APIs.
 
+## Post-v1 candidates
+
+- **Async voice clips (PTT recordings).** Real-time voice is physically infeasible over MeshCore
+  (~1.5–2 kbps PHY, flood routing, duty-cycle caps), but short Codec2-encoded clips (~440 bytes
+  for 5 s at 700 bps ≈ 3 packets) can ride the same fragmentation layer as generic CoT. Requires
+  hard caps (clip length, rate limit) to protect airtime. Design the fragment layer so a clip is
+  just another payload type.
+
+## Answered (from MeshCore @ a3a1aa5 — see docs/protocol-notes.md)
+
+- **App payload path: yes.** `CMD_SEND_CHANNEL_DATA` (v8+) carries opaque datagrams with a
+  16-bit app `data_type` on a group channel (≤ 167 B each; `PAYLOAD_TYPE_GRP_DATA` on-air).
+  Develop under `DATA_TYPE_DEV` (0xFFFF); request an official TAK allocation before release.
+- **Integration surface:** the companion protocol *is* the surface — BLE Nordic UART service,
+  one 176 B frame per GATT write/notify, static-PIN bonding. The plugin owns the radio
+  connection; framing/opcodes fully documented in protocol-notes.md.
+- **Native fragmentation: none usable.** `PAYLOAD_TYPE_MULTIPART` is ACK-bundling only; our
+  fragment header lives inside the datagram payload, app-layer.
+
 ## Open questions
 
 - [ ] Exact 4.x SDK release to pin (and resulting min/max ATAK version window).
-- [ ] MeshCore companion protocol: exact framing, and does firmware offer a raw/app payload path?
-- [ ] Does the MeshCore Android app expose *any* integration surface (intents, content provider)
-      worth using instead of direct radio ownership?
 - [ ] Fragmentation design for the generic CoT path: max fragments per event, reassembly timeout,
       retransmit strategy (if any), and a hard size cap above which events are dropped with UX
       feedback rather than flooding the mesh.
+- [ ] Inner payload header design: magic/version, sender ID (channel data has no sender field),
+      payload kind (PLI / GeoChat / fragmented CoT / future voice clip), fragment fields.
+- [ ] Airtime governor parameters (token bucket sized to regional duty-cycle limits).

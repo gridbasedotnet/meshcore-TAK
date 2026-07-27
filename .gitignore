@@ -26,3 +26,4 @@ signing.properties
 # OS noise
 .DS_Store
 Thumbs.db
+upstream/
