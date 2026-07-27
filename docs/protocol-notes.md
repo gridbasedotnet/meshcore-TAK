@@ -89,9 +89,23 @@ sends `CMD_SYNC_NEXT_MESSAGE` (10) and receives one queued frame per request unt
   (`MyMesh.cpp:542-567`)
 - `RESP_CODE_CHANNEL_DATA_RECV` (27): see §5
 
-Other key pushes: `PUSH_CODE_ADVERT`/`PUSH_CODE_NEW_ADVERT` (0x80/0x8A, contact advert seen —
-carries the contact record incl. position), `PUSH_CODE_SEND_CONFIRMED` (0x82, ACK arrived,
-`{code, ack_crc u32, round_trip_millis u32}`), `PUSH_CODE_PATH_UPDATED` (0x81).
+Caveat: queued frames are encoded with the `app_target_ver` the device had **when the message
+arrived**, and that is 0 from boot until the first `CMD_DEVICE_QUERY` (`MyMesh.cpp:861`). So a
+drain can also return the legacy layouts `RESP_CODE_CONTACT_MSG_RECV` (7) /
+`RESP_CODE_CHANNEL_MSG_RECV` (8) (`MyMesh.cpp:432-439,545-552`) for messages that arrived
+before we connected. A client must at least skip these without stalling the sync loop.
+
+Other key pushes:
+
+- `PUSH_CODE_NEW_ADVERT` (0x8A): advert from a **previously unknown** contact — carries the
+  full contact record incl. position (`writeContactRespFrame`, `MyMesh.cpp:350-352`).
+- `PUSH_CODE_ADVERT` (0x80): advert from an **already-known** contact — only
+  `{code, pub_key[32]}`, NOT the contact record (`MyMesh.cpp:353-357`); fetch the updated
+  record with `CMD_GET_CONTACT_BY_KEY` (30). Fires for every advert heard, so it is frequent.
+- `PUSH_CODE_PATH_UPDATED` (0x81): `{code, pub_key[32]}` (`MyMesh.cpp:403-409`).
+- `PUSH_CODE_SEND_CONFIRMED` (0x82): ACK arrived, `{code, ack_crc u32, round_trip_millis u32}`.
+- `PUSH_CODE_CONTACT_DELETED` (0x8F): `{code, pub_key[32]}`; `PUSH_CODE_CONTACTS_FULL` (0x90):
+  `{code}` (`MyMesh.cpp:334-348`).
 
 ## 5. Channel datagrams — the CoT transport (`CMD_SEND_CHANNEL_DATA`, v8+)
 

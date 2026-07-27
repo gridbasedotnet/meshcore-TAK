@@ -114,10 +114,17 @@ into the one before it:
       Unit-tested without hardware or a device.
       *(Done 2026-07-27: `app/src/main/java/com/atakmap/android/meshcore/mctak/`, 41 tests,
       fixtures in `docs/payload-spec-fixtures/` enforced by `FixtureVerifyTest`.)*
-- [ ] **M2 — BLE companion-protocol client.** The transport layer per
+- [x] **M2 — BLE companion-protocol client.** The transport layer per
       docs/protocol-notes.md: Nordic UART GATT, 176 B framing, connect/bond, `SELF_INFO`,
       `CMD_SEND_CHANNEL_DATA` / `RESP_CODE_CHANNEL_DATA_RECV`, offline-queue drain.
       Abstracted so USB serial can follow post-v1.
+      *(Done 2026-07-27: `companion/` pure-JVM core + `companion/ble/` Android transport,
+      31 new tests. Bluetooth/location permissions are inherited from the ATAK host process —
+      no plugin manifest entries needed. Known firmware interop limit: ESP32 companions cap
+      ATT MTU at 176, so device→phone frames of 174–176 B are truncated on air — max-payload
+      inbound channel datagrams (≥165 B MCTAK datagram) are affected on ESP32 only; nRF52
+      (MTU 247) is clean. Track upstream; consider capping inbound-sensitive payloads or
+      preferring nRF52 for dev testing.)*
 - [ ] **M3 — CoT tap + runtime glue.** `registerPreSendProcessor()` outbound, internal
       dispatcher inbound, `<__meshcore/>` loop guard, outbound classification (§10), dedup
       tables (§9), airtime governor + priority queues (§8), transfer FSM (§6.4), prefs UI.
