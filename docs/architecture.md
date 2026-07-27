@@ -107,10 +107,10 @@ Decision deferred until the MeshCore protocol sources are reviewed.
 
 - [x] SDK pin: **ATAK-CIV 4.6.0.5** (newest 4.x on public GitHub; API window 4.6.x).
       See docs/reference/atak/plugin-anatomy.md.
-- [ ] Inner payload header layout: magic/version, sender ID (MeshCore channel data has no sender
-      field), payload kind, fountain-transfer fields — to be specified before first code.
-- [ ] Fountain parameters for 167 B frames: symbol size after header, K cap, overhead schedule,
-      ACK strategy (MeshCore group data has no acks — COMPLETE signal must be our own datagram).
-- [ ] Airtime governor parameters (token bucket sized to regional duty-cycle limits; MeshCore
-      exposes freq/bw/sf/cr in SELF_INFO to derive per-packet airtime).
-- [ ] Compression: zlib vs zstd-with-trained-dictionary — benchmark on real CoT fixtures.
+- [x] Wire format: **docs/payload-spec.md (MCTAK v0.1 draft)** — 10 B common header,
+      kind registry, 28 B PLI, GeoChat + gated receipts, systematic LT fountain
+      (S=149, K≤220, m*-calibrated schedule), raw-DEFLATE with reserved dictionary/zstd
+      schemes, normative airtime governor, dedup/loop rules, IDENT/WHO identity kinds.
+      Draft until golden fixtures (§13.2) are generated during implementation.
+- [ ] Golden fixture files (`datagrams/*.hex`, CDF vectors) — produce alongside the codec
+      implementation; spec becomes normative when they pass.
