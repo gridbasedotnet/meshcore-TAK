@@ -4,7 +4,7 @@
 # builds); nothing SDK-derived is committed. One secure environment group must exist in
 # the Codemagic app settings:
 #
-#   Group "meshcore_tak_signing":
+#   Group "code_signing":
 #     DEBUG_KEYSTORE_B64      – base64 of debug.keystore  (base64 -w0 debug.keystore)
 #     DEBUG_KEYSTORE_PASSWORD – its storepass/keypass (alias must be "meshcore-tak")
 #
@@ -19,7 +19,7 @@ workflows:
     environment:
       java: 11 # Gradle 6.9.1 / AGP 4.2.2 cannot run on newer JDKs
       groups:
-        - meshcore_tak_signing
+        - code_signing
     cache:
       cache_paths:
         - ~/.gradle/caches
