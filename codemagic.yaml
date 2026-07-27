@@ -1,8 +1,17 @@
 # Codemagic CI for meshcore-TAK.
 #
-# The ATAK-CIV SDK is fetched from the public GitHub release (223 MB, cached between
-# builds); nothing SDK-derived is committed. One secure environment group must exist in
-# the Codemagic app settings:
+# Builds the plugin against a MATRIX of ATAK-CIV SDK versions (one APK per API line) —
+# an ATAK plugin only loads into a host whose API version matches, so field reality
+# needs one artifact per supported line. SDKs are fetched from the public GitHub
+# releases (cached); nothing SDK-derived is committed.
+#
+# Matrix membership: the public GitHub repo (deptofdefense/AndroidTacticalAssaultKit-CIV)
+# tops out at 4.6.0.5 — every 5.x SDK is distributed via tak.gov only (free account).
+# When a tak.gov account exists, add TAKREPO_URL/TAKREPO_USER/TAKREPO_PASSWORD secure
+# vars and a 5.x axis can be added via the takdev plugin's online mode (expect toolchain
+# work: 5.x templates moved to newer AGP/Gradle/JDK).
+#
+# One secure environment group must exist in the Codemagic app settings:
 #
 #   Group "code_signing":
 #     DEBUG_KEYSTORE_B64      – base64 of debug.keystore  (base64 -w0 debug.keystore)
@@ -11,15 +20,43 @@
 # The release signingConfig is pointed at the same debug keystore purely so Gradle's
 # configuration phase passes (both configs are evaluated on every build); real release
 # signing gets its own key when there is a release to sign.
+definitions:
+  env_versions: &atak_versions
+    ATAK_SDK_VERSIONS: "4.6.0.5 4.5.1.13" # newest public SDK first; API = first 3 components
+  instance: &instance
+    instance_type: linux_x2
+    max_build_duration: 45
+  fetch_sdks: &fetch_sdks
+    name: Fetch ATAK-CIV SDKs (cached)
+    script: |
+      set -e
+      mkdir -p ~/atak-sdk-cache
+      for VER in $ATAK_SDK_VERSIONS; do
+        ZIP=~/atak-sdk-cache/atak-civ-sdk-$VER.zip
+        if [ ! -f "$ZIP" ]; then
+          curl -L --fail -o "$ZIP" \
+            "https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV/releases/download/$VER/atak-civ-sdk-$VER.zip"
+        fi
+        rm -rf /tmp/atak-sdk && mkdir -p /tmp/atak-sdk "sdk-$VER"
+        unzip -q -o "$ZIP" -d /tmp/atak-sdk
+        # Zip layout has shifted across releases; anchor on main.jar wherever it landed.
+        MAIN_JAR=$(find /tmp/atak-sdk -name main.jar | head -1)
+        test -n "$MAIN_JAR"
+        cp -r "$(dirname "$MAIN_JAR")"/. "sdk-$VER/"
+        test -f "sdk-$VER/atak-gradle-takdev.jar"
+        echo "sdk-$VER ready"
+      done
+
 workflows:
   civ-debug:
-    name: CIV debug — codec tests + APK
-    instance_type: linux_x2
-    max_build_duration: 30
+    name: CIV debug — codec tests + APK matrix
+    <<: *instance
     environment:
       java: 11 # Gradle 6.9.1 / AGP 4.2.2 cannot run on newer JDKs
       groups:
         - code_signing
+      vars:
+        <<: *atak_versions
     cache:
       cache_paths:
         - ~/.gradle/caches
@@ -57,30 +94,14 @@ workflows:
           fi
           ls "$SDK_DIR/platforms/android-26/android.jar" "$SDK_DIR/build-tools/30.0.2/aapt2" > /dev/null
           echo "SDK_DIR=$SDK_DIR" >> $CM_ENV
-      - name: Fetch ATAK-CIV 4.6.0.5 SDK (cached)
-        script: |
-          set -e
-          ZIP=~/atak-sdk-cache/atak-civ-sdk-4.6.0.5.zip
-          mkdir -p ~/atak-sdk-cache
-          if [ ! -f "$ZIP" ]; then
-            curl -L --fail -o "$ZIP" \
-              https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV/releases/download/4.6.0.5/atak-civ-sdk-4.6.0.5.zip
-          fi
-          rm -rf /tmp/atak-sdk && mkdir -p /tmp/atak-sdk sdk
-          unzip -q -o "$ZIP" -d /tmp/atak-sdk
-          # Zip layout has shifted across releases; anchor on main.jar wherever it landed.
-          MAIN_JAR=$(find /tmp/atak-sdk -name main.jar | head -1)
-          test -n "$MAIN_JAR"
-          cp -r "$(dirname "$MAIN_JAR")"/. sdk/
-          test -f sdk/atak-gradle-takdev.jar
+      - *fetch_sdks
       - name: Write keystore and local.properties
         script: |
           set -e
           echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$CM_BUILD_DIR/debug.keystore"
+          # takdev.plugin / sdkPath / atakApiVersion come per matrix axis as -P flags.
           cat > "$CM_BUILD_DIR/local.properties" <<EOF
           sdk.dir=$SDK_DIR
-          takdev.plugin=$CM_BUILD_DIR/sdk/atak-gradle-takdev.jar
-          sdkPath=$CM_BUILD_DIR/sdk
           takDebugKeyFile=$CM_BUILD_DIR/debug.keystore
           takDebugKeyFilePassword=$DEBUG_KEYSTORE_PASSWORD
           takDebugKeyAlias=meshcore-tak
@@ -91,9 +112,76 @@ workflows:
           takReleaseKeyPassword=$DEBUG_KEYSTORE_PASSWORD
           EOF
       - name: MCTAK codec unit tests
-        script: ./gradlew testCivDebugUnitTest
-      - name: Assemble CIV debug APK
-        script: ./gradlew assembleCivDebug
+        script: |
+          set -e
+          PRIMARY=$(echo $ATAK_SDK_VERSIONS | cut -d' ' -f1)
+          API=$(echo $PRIMARY | cut -d. -f1-3)
+          ./gradlew -PatakApiVersion=$API \
+            -Ptakdev.plugin=$CM_BUILD_DIR/sdk-$PRIMARY/atak-gradle-takdev.jar \
+            -PsdkPath=$CM_BUILD_DIR/sdk-$PRIMARY \
+            testCivDebugUnitTest
+      - name: Assemble CIV debug APK per ATAK version
+        script: |
+          set -e
+          for VER in $ATAK_SDK_VERSIONS; do
+            API=$(echo $VER | cut -d. -f1-3)
+            echo "=== assembling against ATAK-CIV $VER (API $API) ==="
+            ./gradlew -PatakApiVersion=$API \
+              -Ptakdev.plugin=$CM_BUILD_DIR/sdk-$VER/atak-gradle-takdev.jar \
+              -PsdkPath=$CM_BUILD_DIR/sdk-$VER \
+              assembleCivDebug
+          done
+          ls -la app/build/outputs/apk/civ/debug/
+      - name: Bundle plugin APKs + pairing notes
+        script: |
+          set -e
+          mkdir -p dist
+          cp app/build/outputs/apk/civ/debug/*.apk dist/
+          SHORT=$(echo $CM_COMMIT | cut -c1-9)
+          cat > dist/PAIRING.md <<'EOF'
+          # Which APK goes with which ATAK?
+
+          An ATAK plugin loads ONLY into a host whose CIV API version matches the
+          version in the plugin filename (…-4.6.0-civ-debug.apk → 4.6.0.x host), and
+          dev-signed plugins load ONLY into the SDK developer build of ATAK
+          ("atak.apk" inside the matching atak-civ-sdk-<ver>.zip release; also
+          published by the manual "sdk-hosts" CI workflow).
+
+          Retail ATAK (Play Store / tak.gov release builds) will NEVER load these
+          debug artifacts, regardless of version: retail hosts require plugins signed
+          through the tak.gov program.
+
+          Install order: matching SDK atak.apk first, launch once, then the plugin.
+          EOF
+          cd dist && zip -q "meshcore-TAK-plugins-$SHORT.zip" *.apk PAIRING.md
+          ls -la
     artifacts:
-      - app/build/outputs/**/*.apk
+      - dist/meshcore-TAK-plugins-*.zip
+      - dist/*.apk
       - app/build/reports/tests/**
+
+  sdk-hosts:
+    name: SDK dev-host atak.apk publisher (run manually when needed)
+    <<: *instance
+    environment:
+      vars:
+        <<: *atak_versions
+    cache:
+      cache_paths:
+        - ~/atak-sdk-cache
+    scripts:
+      - *fetch_sdks
+      - name: Extract dev-host APKs
+        script: |
+          set -e
+          mkdir -p hosts
+          for VER in $ATAK_SDK_VERSIONS; do
+            rm -rf /tmp/atak-host && mkdir -p /tmp/atak-host
+            unzip -q -o ~/atak-sdk-cache/atak-civ-sdk-$VER.zip -d /tmp/atak-host
+            APK=$(find /tmp/atak-host "sdk-$VER" -name 'atak.apk' | head -1)
+            test -n "$APK"
+            cp "$APK" "hosts/atak-civ-devhost-$VER.apk"
+          done
+          ls -la hosts/
+    artifacts:
+      - hosts/*.apk

@@ -9,7 +9,10 @@
 buildscript {
 
     ext.PLUGIN_VERSION = "1.0"
-    ext.ATAK_VERSION = "4.6.0"
+    // ATAK CIV API line this build targets (major.minor.patch, drives the
+    // com.atakmap.app@<ver>.CIV manifest placeholder and the APK filename).
+    // Overridable per matrix axis: ./gradlew -PatakApiVersion=4.5.1 -PsdkPath=… -Ptakdev.plugin=…
+    ext.ATAK_VERSION = (project.properties['atakApiVersion'] ?: "4.6.0")
 
     def takdevVersion = '2.+'
 

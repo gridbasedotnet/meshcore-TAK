@@ -56,6 +56,28 @@ builds with the `atak-gradle-takdev` plugin in offline mode:
    signing keystore (instructions inside).
 3. `./gradlew assembleCivDebug`
 
+CI (Codemagic, `codemagic.yaml`) builds a **matrix** — one plugin APK per supported ATAK API
+line, currently `4.6.0` and `4.5.1` — by overriding
+`-PatakApiVersion=<maj.min.patch> -PsdkPath=<sdk dir> -Ptakdev.plugin=<takdev jar>` per axis.
+The same flags work locally against a second unzipped SDK.
+
+## ATAK compatibility — read before installing
+
+| You have | Will it load this plugin? |
+|---|---|
+| **Retail ATAK-CIV** (Play Store / tak.gov release) | **Never.** Retail hosts only load plugins signed through the tak.gov plugin-signing program, regardless of version. |
+| **SDK developer build** (`atak.apk` inside the SDK zip) matching the plugin's API version | Yes — this is the development path. |
+| SDK developer build of a *different* API line | No — ATAK rejects the API-version mismatch. |
+
+Pairing rule: `…-4.6.0-civ-debug.apk` needs the 4.6.0.5 SDK's `atak.apk`;
+`…-4.5.1-civ-debug.apk` needs the 4.5.1.13 SDK's. Install the host first, launch it once,
+then install the plugin. The manual `sdk-hosts` CI workflow publishes the dev-host APKs.
+
+Note on 5.x: public GitHub SDK releases stop at 4.6.0.5 — all 5.x SDKs are distributed via
+[tak.gov](https://tak.gov) (free account). A 5.x matrix axis is planned once tak.gov
+artifactory credentials are available to CI (and will likely require a Gradle/AGP upgrade;
+the takdev "online mode" hooks for it already exist in `app/build.gradle`).
+
 For on-air testing you'll need a MeshCore companion device (e.g. Heltec V3, RAK4631, T-Deck).
 
 ## Upstream references
