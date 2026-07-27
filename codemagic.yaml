@@ -1,0 +1,77 @@
+# Codemagic CI for meshcore-TAK.
+#
+# The ATAK-CIV SDK is fetched from the public GitHub release (223 MB, cached between
+# builds); nothing SDK-derived is committed. One secure environment group must exist in
+# the Codemagic app settings:
+#
+#   Group "meshcore_tak_signing":
+#     DEBUG_KEYSTORE_B64      – base64 of debug.keystore  (base64 -w0 debug.keystore)
+#     DEBUG_KEYSTORE_PASSWORD – its storepass/keypass (alias must be "meshcore-tak")
+#
+# The release signingConfig is pointed at the same debug keystore purely so Gradle's
+# configuration phase passes (both configs are evaluated on every build); real release
+# signing gets its own key when there is a release to sign.
+workflows:
+  civ-debug:
+    name: CIV debug — codec tests + APK
+    instance_type: linux_x2
+    max_build_duration: 30
+    environment:
+      java: 11 # Gradle 6.9.1 / AGP 4.2.2 cannot run on newer JDKs
+      groups:
+        - meshcore_tak_signing
+    cache:
+      cache_paths:
+        - ~/.gradle/caches
+        - ~/atak-sdk-cache
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+      cancel_previous_builds: true
+    scripts:
+      - name: Install Android platform 26 + build-tools 30.0.2
+        script: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-26" "build-tools;30.0.2" > /dev/null
+      - name: Fetch ATAK-CIV 4.6.0.5 SDK (cached)
+        script: |
+          set -e
+          ZIP=~/atak-sdk-cache/atak-civ-sdk-4.6.0.5.zip
+          mkdir -p ~/atak-sdk-cache
+          if [ ! -f "$ZIP" ]; then
+            curl -L --fail -o "$ZIP" \
+              https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV/releases/download/4.6.0.5/atak-civ-sdk-4.6.0.5.zip
+          fi
+          rm -rf /tmp/atak-sdk && mkdir -p /tmp/atak-sdk sdk
+          unzip -q -o "$ZIP" -d /tmp/atak-sdk
+          # Zip layout has shifted across releases; anchor on main.jar wherever it landed.
+          MAIN_JAR=$(find /tmp/atak-sdk -name main.jar | head -1)
+          test -n "$MAIN_JAR"
+          cp -r "$(dirname "$MAIN_JAR")"/. sdk/
+          test -f sdk/atak-gradle-takdev.jar
+      - name: Write keystore and local.properties
+        script: |
+          set -e
+          echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$CM_BUILD_DIR/debug.keystore"
+          cat > "$CM_BUILD_DIR/local.properties" <<EOF
+          sdk.dir=$ANDROID_SDK_ROOT
+          takdev.plugin=$CM_BUILD_DIR/sdk/atak-gradle-takdev.jar
+          sdkPath=$CM_BUILD_DIR/sdk
+          takDebugKeyFile=$CM_BUILD_DIR/debug.keystore
+          takDebugKeyFilePassword=$DEBUG_KEYSTORE_PASSWORD
+          takDebugKeyAlias=meshcore-tak
+          takDebugKeyPassword=$DEBUG_KEYSTORE_PASSWORD
+          takReleaseKeyFile=$CM_BUILD_DIR/debug.keystore
+          takReleaseKeyFilePassword=$DEBUG_KEYSTORE_PASSWORD
+          takReleaseKeyAlias=meshcore-tak
+          takReleaseKeyPassword=$DEBUG_KEYSTORE_PASSWORD
+          EOF
+      - name: MCTAK codec unit tests
+        script: ./gradlew testCivDebugUnitTest
+      - name: Assemble CIV debug APK
+        script: ./gradlew assembleCivDebug
+    artifacts:
+      - app/build/outputs/**/*.apk
+      - app/build/reports/tests/**
