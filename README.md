@@ -33,8 +33,8 @@ ATAK core ──(plugin API / CotService)── meshcore-TAK plugin ──(BLE /
 ## Repository layout
 
 ```
-app/                 ATAK plugin module (Android). Populated from the official ATAK plugin
-                     template once the SDK version is pinned.
+app/                 ATAK plugin module, ported from the official ATAK-CIV 4.6.0.5 template.
+upstream/            Gitignored working checkouts of the upstream repos.
 docs/
   architecture.md    Design doc — living document, includes open questions.
   protocol-notes.md  Reverse-engineering notes on the MeshCore companion protocol.
@@ -44,11 +44,19 @@ docs/
     meshtastic-plugin/
 ```
 
-## Build prerequisites (once code lands)
+## Building
 
-- ATAK-CIV SDK (from tak.gov or the ATAK-CIV GitHub releases) — not committed to this repo.
-- Android Studio / Android SDK.
-- A MeshCore companion device (e.g. Heltec V3, RAK4631, T-Deck) for on-air testing.
+The plugin module (`app/`) is ported from the official ATAK-CIV **4.6.0.5** plugin template and
+builds with the `atak-gradle-takdev` plugin in offline mode:
+
+1. Download the ATAK-CIV 4.6.0.5 SDK zip from the
+   [ATAK-CIV releases page](https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV/releases/tag/4.6.0.5)
+   and unzip it into `sdk/` (gitignored) so `sdk/main.jar` and `sdk/atak-gradle-takdev.jar` exist.
+2. `cp local.properties.template local.properties` and fill in your Android SDK path and a
+   signing keystore (instructions inside).
+3. `./gradlew assembleCivDebug`
+
+For on-air testing you'll need a MeshCore companion device (e.g. Heltec V3, RAK4631, T-Deck).
 
 ## Upstream references
 

@@ -1,0 +1,28 @@
+# Copy to local.properties and fill in. NEVER commit local.properties.
+#
+# Offline build (recommended, no tak.gov account needed):
+#   1. Download the ATAK-CIV 4.6.0.5 SDK zip from
+#      https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV/releases/tag/4.6.0.5
+#   2. Unzip into ./sdk/ so that sdk/main.jar, sdk/android_keystore and
+#      sdk/atak-gradle-takdev.jar exist. (sdk/ is gitignored.)
+
+sdk.dir=<path to your Android SDK>
+takdev.plugin=./sdk/atak-gradle-takdev.jar
+sdkPath=./sdk
+
+# Signing — generate a keystore once (paths should be relative):
+#   keytool -genkey -v -keystore debug.keystore -alias meshcore-tak \
+#           -keyalg RSA -keysize 2048 -validity 10000
+takDebugKeyFile=./debug.keystore
+takDebugKeyFilePassword=<password>
+takDebugKeyAlias=meshcore-tak
+takDebugKeyPassword=<password>
+takReleaseKeyFile=./release.keystore
+takReleaseKeyFilePassword=<password>
+takReleaseKeyAlias=meshcore-tak
+takReleaseKeyPassword=<password>
+
+# Alternative: online build via tak.gov artifactory (requires account):
+# takrepo.url=https://artifacts.tak.gov/artifactory/maven
+# takrepo.user=<username>
+# takrepo.password=<password>

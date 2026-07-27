@@ -90,7 +90,8 @@ Decision deferred until the MeshCore protocol sources are reviewed.
 
 ## Open questions
 
-- [ ] Exact 4.x SDK release to pin (and resulting min/max ATAK version window).
+- [x] SDK pin: **ATAK-CIV 4.6.0.5** (newest 4.x on public GitHub; API window 4.6.x).
+      See docs/reference/atak/plugin-anatomy.md.
 - [ ] Fragmentation design for the generic CoT path: max fragments per event, reassembly timeout,
       retransmit strategy (if any), and a hard size cap above which events are dropped with UX
       feedback rather than flooding the mesh.
