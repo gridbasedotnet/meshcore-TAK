@@ -402,7 +402,8 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                 append("channel " + channel.channelIdx + ": "
                         + (channel.name != null && !channel.name.isEmpty()
                                 ? channel.name : "(unnamed)")
-                        + (configured ? "  [key set]" : "  [empty]"));
+                        + (configured ? "  key-fp " + keyFingerprint(channel.secret)
+                                : "  [empty]"));
             }
         });
     }
@@ -468,6 +469,27 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         append(String.format(Locale.US, "sending PLI %.5f, %.5f on private ch",
                 p.getLatitude(), p.getLongitude()));
         bridge.sendPli(pli);
+    }
+
+    /**
+     * Short SHA-256 prefix of a channel PSK. Two radios must show the same
+     * fingerprint on a slot to exchange traffic on it; the key itself is never
+     * logged.
+     */
+    private static String keyFingerprint(byte[] secret) {
+        if (secret == null || secret.length == 0)
+            return "none";
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest
+                    .getInstance("SHA-256");
+            byte[] h = md.digest(secret);
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 6; i++)
+                sb.append(String.format(Locale.US, "%02x", h[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return "?";
+        }
     }
 
     /* -------------------------------- util -------------------------------- */

@@ -350,6 +350,12 @@ public final class CompanionClient {
                     listener.onContact(c);
                 return;
             }
+            case CompanionFrames.RESP_CODE_CHANNEL_INFO: {
+                ChannelInfo ch = ChannelInfo.parse(frame);
+                if (listener != null)
+                    listener.onChannelInfo(ch);
+                return;
+            }
             case CompanionFrames.PUSH_CODE_SEND_CONFIRMED: {
                 SendConfirmedPush p = SendConfirmedPush.parse(frame);
                 if (listener != null)
