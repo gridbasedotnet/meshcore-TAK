@@ -38,6 +38,7 @@ upstream/            Gitignored working checkouts of the upstream repos.
 docs/
   architecture.md    Design doc — living document, includes open questions.
   protocol-notes.md  Reverse-engineering notes on the MeshCore companion protocol.
+  channels.md        Operator guide: setting up an encrypted channel between two radios.
   reference/         Distilled notes from the three upstream repos (not vendored source).
     meshcore/
     atak/
