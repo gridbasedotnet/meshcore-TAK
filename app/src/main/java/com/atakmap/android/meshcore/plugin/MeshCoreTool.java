@@ -28,7 +28,7 @@ public class MeshCoreTool extends AbstractPluginTool implements Disposable {
         super(context,
                 context.getString(R.string.app_name),
                 context.getString(R.string.app_name),
-                context.getResources().getDrawable(R.drawable.ic_launcher),
+                context.getResources().getDrawable(R.drawable.ic_meshcore_tool),
                 MeshCoreDropDownReceiver.SHOW_PLUGIN);
     }
 

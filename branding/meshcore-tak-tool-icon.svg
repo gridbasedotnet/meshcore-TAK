@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!--
+    Tool-tile icon. ATAK TINTS tool icons, so this must be a white silhouette on
+    transparency — an opaque artwork gets flattened to a solid white square, which
+    is exactly what the full-colour badge did.
+
+    Same three-node mesh as the badge, chunky enough to read in the tool grid.
+  -->
+  <g fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round">
+    <path d="M64 30 L28 94"/>
+    <path d="M64 30 L100 94"/>
+    <path d="M28 94 L100 94"/>
+  </g>
+  <g fill="#ffffff">
+    <circle cx="64" cy="30" r="18"/>
+    <circle cx="28" cy="94" r="15"/>
+    <circle cx="100" cy="94" r="15"/>
+  </g>
+</svg>
