@@ -36,8 +36,12 @@ import com.atakmap.coremap.log.Log;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Plugin UI: find MeshCore radios over BLE, run a companion session, and show what
@@ -59,6 +63,12 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     /** Status pane, not a capture tool -- keep the log bounded. */
     private static final int MAX_LOG_LINES = 60;
 
+    /** Slots the firmware exposes; slot 0 is Public and is never written. */
+    private static final int CHANNEL_SLOTS = 4;
+
+    /** MeshCore channel PSKs are 128-bit; the firmware rejects anything else. */
+    private static final int CHANNEL_KEY_LEN = 16;
+
     private final View templateView;
     private final Context pluginContext;
     /** Host app context: the plugin context cannot register receivers or reach system services. */
@@ -70,6 +80,17 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private final Button scanButton;
     private final Button disconnectButton;
     private final Button sendPliButton;
+    private final LinearLayout channelList;
+    private final Button createChanButton;
+    private final Button joinChanButton;
+
+    /**
+     * Slot we transmit on. Receive works on every slot the radio holds a key for,
+     * so this only ever picks the outbound channel.
+     */
+    private int txChannel = MeshCoreBridge.CHANNEL_PRIVATE;
+    private final Map<Integer, String> channelNames = new LinkedHashMap<>();
+    private final Set<Integer> configuredSlots = new HashSet<>();
 
     private final BluetoothAdapter adapter;
     private BleScanner scanner;
@@ -96,6 +117,9 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         scanButton = templateView.findViewById(R.id.scan);
         disconnectButton = templateView.findViewById(R.id.disconnect);
         sendPliButton = templateView.findViewById(R.id.sendpli);
+        channelList = templateView.findViewById(R.id.channels);
+        createChanButton = templateView.findViewById(R.id.createchan);
+        joinChanButton = templateView.findViewById(R.id.joinchan);
 
         BluetoothManager bm = (BluetoothManager) atakContext
                 .getSystemService(Context.BLUETOOTH_SERVICE);
@@ -119,6 +143,20 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
             @Override
             public void onClick(View v) {
                 sendSelfPli();
+            }
+        });
+
+        createChanButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                promptCreateChannel();
+            }
+        });
+
+        joinChanButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                promptJoinChannel();
             }
         });
 
@@ -281,6 +319,11 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         }
         disconnectButton.setEnabled(false);
         sendPliButton.setEnabled(false);
+        createChanButton.setEnabled(false);
+        joinChanButton.setEnabled(false);
+        channelList.removeAllViews();
+        channelNames.clear();
+        configuredSlots.clear();
     }
 
     /* -------------------- CompanionClient.Listener -------------------- */
@@ -302,13 +345,15 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                 }
                 disconnectButton.setEnabled(true);
                 sendPliButton.setEnabled(true);
+                createChanButton.setEnabled(true);
+                joinChanButton.setEnabled(true);
                 scanButton.setEnabled(true);
                 if (bridge != null && self != null)
                     bridge.onReady(self);
                 if (client != null) {
-                    // Read the first few slots so the operator can see which is
-                    // Public and which is private before transmitting.
-                    for (int i = 0; i < 4; i++)
+                    // Read every slot so the operator can see which is Public and
+                    // which holds a private key before transmitting.
+                    for (int i = 0; i < CHANNEL_SLOTS; i++)
                         client.requestChannel(i);
                     client.requestContacts(null);
                 }
@@ -399,9 +444,18 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                         }
                     }
                 }
-                append("channel " + channel.channelIdx + ": "
-                        + (channel.name != null && !channel.name.isEmpty()
-                                ? channel.name : "(unnamed)")
+                String name = (channel.name != null && !channel.name.isEmpty())
+                        ? channel.name
+                        : (configured ? "(unnamed)" : "(empty)");
+                channelNames.put(channel.channelIdx, name);
+                if (configured)
+                    configuredSlots.add(channel.channelIdx);
+                else
+                    configuredSlots.remove(channel.channelIdx);
+
+                addChannelRow(channel.channelIdx, name, configured,
+                        configured ? keyFingerprint(channel.secret) : null);
+                append("channel " + channel.channelIdx + ": " + name
                         + (configured ? "  key-fp " + keyFingerprint(channel.secret)
                                 : "  [empty]"));
             }
@@ -440,6 +494,8 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                 append("disconnected" + (reason != null ? ": " + reason : ""));
                 disconnectButton.setEnabled(false);
                 sendPliButton.setEnabled(false);
+                createChanButton.setEnabled(false);
+                joinChanButton.setEnabled(false);
             }
         });
     }
@@ -466,9 +522,252 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                 p.getLatitude(), p.getLongitude(), alt,
                 Double.NaN, Double.NaN, -1, Pli.TEAM_UNKNOWN, Pli.ROLE_UNKNOWN);
 
-        append(String.format(Locale.US, "sending PLI %.5f, %.5f on private ch",
-                p.getLatitude(), p.getLongitude()));
+        append(String.format(Locale.US, "sending PLI %.5f, %.5f on %s",
+                p.getLatitude(), p.getLongitude(), describeTxChannel()));
         bridge.sendPli(pli);
+    }
+
+    /* ------------------------------ channels ------------------------------ */
+
+    /*
+     * A channel's identity is its KEY, not its slot number. The firmware decrypts
+     * an inbound packet and then looks up whichever local slot holds that key
+     * (findChannelIdx), so two operators never have to agree on a slot index --
+     * only on the 128-bit key. That is why "Join by key" takes a key and puts it
+     * wherever there is room.
+     */
+
+    /** One tappable row per slot; tapping selects the slot we transmit on. */
+    private void addChannelRow(final int idx, final String name,
+            final boolean configured, final String fp) {
+        for (int i = 0; i < channelList.getChildCount(); i++) {
+            if (Integer.valueOf(idx).equals(channelList.getChildAt(i).getTag())) {
+                channelList.removeViewAt(i);
+                break;
+            }
+        }
+
+        Button row = new Button(channelList.getContext());
+        row.setAllCaps(false);
+        row.setTag(Integer.valueOf(idx));
+        row.setText(channelRowText(idx, name, fp));
+        row.setEnabled(configured);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectTxChannel(idx, name);
+            }
+        });
+
+        // Keep the list in slot order regardless of reply arrival order.
+        int at = channelList.getChildCount();
+        for (int i = 0; i < channelList.getChildCount(); i++) {
+            Object t = channelList.getChildAt(i).getTag();
+            if (t instanceof Integer && (Integer) t > idx) {
+                at = i;
+                break;
+            }
+        }
+        channelList.addView(row, at);
+    }
+
+    private void selectTxChannel(int idx, String name) {
+        if (idx == MeshCoreBridge.CHANNEL_PUBLIC) {
+            // Slot 0 is the shared regional mesh. Broadcasting position and chat
+            // there would put our traffic in front of every MeshCore node in range.
+            append("slot 0 is Public — refusing to transmit MCTAK there");
+            return;
+        }
+        txChannel = idx;
+        if (bridge != null)
+            bridge.setChannel(idx);
+        append("transmitting on slot " + idx + " (" + name + ")");
+        setStatus("TX on " + describeTxChannel());
+        refreshChannelMarkers();
+    }
+
+    private String describeTxChannel() {
+        String n = channelNames.get(txChannel);
+        return "slot " + txChannel + (n != null ? " (" + n + ")" : "");
+    }
+
+    private String channelRowText(int idx, String name, String fp) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(idx == txChannel ? "●  " : "○  ");
+        sb.append(idx).append(": ").append(name);
+        if (idx == MeshCoreBridge.CHANNEL_PUBLIC)
+            sb.append("   (public — not used)");
+        else if (fp != null)
+            sb.append("   fp ").append(fp);
+        return sb.toString();
+    }
+
+    /** Repaint just the selection dot, so the fingerprints stay put. */
+    private void refreshChannelMarkers() {
+        for (int i = 0; i < channelList.getChildCount(); i++) {
+            View v = channelList.getChildAt(i);
+            if (!(v instanceof Button) || !(v.getTag() instanceof Integer))
+                continue;
+            int idx = (Integer) v.getTag();
+            String text = ((Button) v).getText().toString();
+            ((Button) v).setText((idx == txChannel ? "●" : "○")
+                    + text.substring(1));
+        }
+    }
+
+    /** Mint a fresh 128-bit key and write it to a slot. */
+    private void promptCreateChannel() {
+        final android.widget.EditText nameIn = newInput("channel name");
+        new android.app.AlertDialog.Builder(getMapView().getContext())
+                .setTitle("New encrypted channel")
+                .setMessage("A random 128-bit key is generated and written to the "
+                        + "radio. Give that key to the other operator so they can "
+                        + "Join by key — their slot number does not have to match "
+                        + "yours.")
+                .setView(nameIn)
+                .setPositiveButton("Create",
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content.DialogInterface d, int w) {
+                                byte[] key = new byte[CHANNEL_KEY_LEN];
+                                new java.security.SecureRandom().nextBytes(key);
+                                chooseSlotAndWrite(nameIn.getText().toString(), key);
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Adopt someone else's channel by pasting its key. */
+    private void promptJoinChannel() {
+        final android.widget.EditText nameIn = newInput("channel name");
+        final android.widget.EditText keyIn = newInput("key: 32 hex characters");
+
+        LinearLayout box = new LinearLayout(getMapView().getContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(nameIn);
+        box.addView(keyIn);
+
+        new android.app.AlertDialog.Builder(getMapView().getContext())
+                .setTitle("Join channel by key")
+                .setMessage("Paste the 128-bit key from the operator who created "
+                        + "the channel. Compare fingerprints afterwards: both "
+                        + "radios must show the same fp for traffic to pass.")
+                .setView(box)
+                .setPositiveButton("Join",
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content.DialogInterface d, int w) {
+                                byte[] key = parseHexKey(keyIn.getText().toString());
+                                if (key == null) {
+                                    append("key must be "
+                                            + (CHANNEL_KEY_LEN * 2)
+                                            + " hex characters ("
+                                            + CHANNEL_KEY_LEN + " bytes)");
+                                    return;
+                                }
+                                chooseSlotAndWrite(nameIn.getText().toString(), key);
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /**
+     * Write into the first empty slot, or -- if all are taken -- make the operator
+     * pick which existing key to destroy. Slot 0 is never a candidate.
+     */
+    private void chooseSlotAndWrite(final String name, final byte[] key) {
+        if (client == null) {
+            append("not connected");
+            return;
+        }
+        for (int i = 1; i < CHANNEL_SLOTS; i++) {
+            if (!configuredSlots.contains(i)) {
+                writeChannel(i, name, key);
+                return;
+            }
+        }
+
+        final int[] slots = new int[CHANNEL_SLOTS - 1];
+        final String[] labels = new String[CHANNEL_SLOTS - 1];
+        for (int i = 1; i < CHANNEL_SLOTS; i++) {
+            slots[i - 1] = i;
+            labels[i - 1] = i + ": " + channelNames.get(i);
+        }
+        new android.app.AlertDialog.Builder(getMapView().getContext())
+                .setTitle("All slots in use — overwrite which?")
+                .setItems(labels,
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content.DialogInterface d, int which) {
+                                confirmOverwrite(slots[which], name, key);
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void confirmOverwrite(final int slot, final String name,
+            final byte[] key) {
+        new android.app.AlertDialog.Builder(getMapView().getContext())
+                .setTitle("Overwrite slot " + slot + "?")
+                .setMessage("\"" + channelNames.get(slot) + "\" will be replaced. "
+                        + "Its key is not stored anywhere else — if you have not "
+                        + "written it down, that channel is gone.")
+                .setPositiveButton("Overwrite",
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content.DialogInterface d, int w) {
+                                writeChannel(slot, name, key);
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void writeChannel(int slot, String name, byte[] key) {
+        if (client == null) {
+            append("not connected");
+            return;
+        }
+        String label = (name == null || name.trim().isEmpty())
+                ? "ch" + slot : name.trim();
+        if (!client.setChannel(slot, label, key)) {
+            append("radio rejected the channel write");
+            return;
+        }
+        // The key has to leave the device to be useful, so it is shown once here
+        // deliberately -- there is no other way to hand it to the second operator.
+        append("slot " + slot + " = \"" + label + "\"");
+        append("key " + Wire.toHex(key) + "  — give this to the other operator");
+        // Read it back so the row and fingerprint reflect the radio, not our hope.
+        client.requestChannel(slot);
+        selectTxChannel(slot, label);
+    }
+
+    private android.widget.EditText newInput(String hint) {
+        android.widget.EditText e =
+                new android.widget.EditText(getMapView().getContext());
+        e.setHint(hint);
+        e.setSingleLine(true);
+        return e;
+    }
+
+    private static byte[] parseHexKey(String s) {
+        if (s == null)
+            return null;
+        String h = s.replaceAll("[^0-9a-fA-F]", "");
+        if (h.length() != CHANNEL_KEY_LEN * 2)
+            return null;
+        byte[] b = new byte[CHANNEL_KEY_LEN];
+        for (int i = 0; i < CHANNEL_KEY_LEN; i++)
+            b[i] = (byte) Integer.parseInt(h.substring(i * 2, i * 2 + 2), 16);
+        return b;
     }
 
     /**
