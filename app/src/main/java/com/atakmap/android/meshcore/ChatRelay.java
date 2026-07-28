@@ -165,8 +165,8 @@ public final class ChatRelay implements CommsLogger {
             // as a delivery tick no matter how well the rest of the chain works.
             Integer dest = null;
             CotDetail grp = chat.getFirstChildByName(0, "chatgrp");
-            for (String key : new String[] { "uid1", "uid0" }) {
-                String cand = (grp != null) ? grp.getAttribute(key) : null;
+            for (String attr : new String[] { "uid1", "uid0" }) {
+                String cand = (grp != null) ? grp.getAttribute(attr) : null;
                 dest = senderFromMeshUid(cand);
                 if (dest != null)
                     break;
