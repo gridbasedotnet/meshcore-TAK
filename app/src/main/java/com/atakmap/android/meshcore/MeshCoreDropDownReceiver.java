@@ -145,7 +145,6 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
      * GATT disconnect via supervision timeout and needs no help.)
      */
     private BroadcastReceiver adapterWatcher;
-    private BroadcastReceiver chatSendWatcher;
 
     /** Which page is showing; drives the [brackets] on the tab row. */
     private int currentPage;
@@ -291,7 +290,6 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         }
 
         watchAdapterState();
-        watchOutboundChatToMesh();
         templateView.postDelayed(readinessTick, READINESS_TICK_MS);
     }
 
@@ -774,89 +772,6 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
             return self != null && MeshCoreBridge.isUsableFix(self.getPoint());
         } catch (Exception e) {
             return false;
-        }
-    }
-
-    /**
-     * Handle ATAK asking us to deliver a message to a mesh contact.
-     *
-     * <p>Registering the contact made mesh peers addressable; this is what happens when
-     * the operator actually addresses one. ATAK fires the intent named by the peer's
-     * PluginConnector and expects the plugin to carry the message.
-     *
-     * <p>The extras ATAK supplies are not documented in the SDK javadoc, so every key is
-     * logged on the first send rather than guessed at. A message that cannot be parsed is
-     * reported loudly — silently dropping an operator's direct message is the worst
-     * possible failure here.
-     */
-    private void watchOutboundChatToMesh() {
-        chatSendWatcher = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context c, Intent i) {
-                if (i == null)
-                    return;
-                android.os.Bundle b = i.getExtras();
-                StringBuilder keys = new StringBuilder();
-                String message = null, target = null;
-                if (b != null) {
-                    for (String k : b.keySet()) {
-                        Object v = b.get(k);
-                        if (keys.length() > 0)
-                            keys.append(", ");
-                        keys.append(k).append('=').append(v);
-                        String lk = k.toLowerCase(Locale.US);
-                        if (message == null && (lk.contains("message") || lk.equals("text")))
-                            message = String.valueOf(v);
-                        if (target == null && (lk.contains("uid") || lk.contains("contact")))
-                            target = String.valueOf(v);
-                    }
-                }
-                Log.d(TAG, "SEND_CHAT extras: " + keys);
-
-                if (message == null || message.trim().isEmpty()) {
-                    append("ATAK asked to send to a mesh contact but no message was found");
-                    append("  extras: " + keys);
-                    return;
-                }
-                if (bridge == null) {
-                    append("cannot send \"" + message + "\" — no radio connected");
-                    return;
-                }
-                // Addressed to one peer, so scope 1 — which is also the only scope that
-                // gets a delivered receipt back.
-                Integer dest = senderFromUid(target);
-                long ts = System.currentTimeMillis() / 1000L;
-                int msgId = (int) ts;
-                boolean ok = bridge.sendChat(dest != null
-                        ? com.atakmap.android.meshcore.mctak.GeoChat.direct(ts, msgId, dest, message)
-                        : com.atakmap.android.meshcore.mctak.GeoChat.broadcast(ts, msgId, message));
-                append((ok ? "mesh tx" : "mesh tx FAILED")
-                        + (dest != null ? " direct" : " broadcast") + ": " + message);
-            }
-        };
-        try {
-            com.atakmap.android.ipc.AtakBroadcast.DocumentedIntentFilter f =
-                    new com.atakmap.android.ipc.AtakBroadcast.DocumentedIntentFilter();
-            f.addAction(MeshContacts.SEND_CHAT);
-            com.atakmap.android.ipc.AtakBroadcast.getInstance()
-                    .registerReceiver(chatSendWatcher, f);
-        } catch (Exception e) {
-            Log.w(TAG, "could not listen for outbound mesh chat", e);
-            chatSendWatcher = null;
-        }
-    }
-
-    /** Recover the mesh sender id from a uid we minted ("meshcore-XXXXXXXX"). */
-    private static Integer senderFromUid(String uid) {
-        if (uid == null)
-            return null;
-        int i = uid.lastIndexOf('-');
-        if (i < 0 || i + 1 >= uid.length())
-            return null;
-        try {
-            return (int) Long.parseLong(uid.substring(i + 1), 16);
-        } catch (NumberFormatException e) {
-            return null;
         }
     }
 
@@ -1407,15 +1322,6 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         userDisconnected = true;
         cancelReconnect();
         templateView.removeCallbacks(readinessTick);
-        if (chatSendWatcher != null) {
-            try {
-                com.atakmap.android.ipc.AtakBroadcast.getInstance()
-                        .unregisterReceiver(chatSendWatcher);
-            } catch (Exception ignored) {
-                // already gone
-            }
-            chatSendWatcher = null;
-        }
         if (adapterWatcher != null) {
             try {
                 atakContext.unregisterReceiver(adapterWatcher);

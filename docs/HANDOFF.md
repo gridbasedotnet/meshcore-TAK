@@ -39,8 +39,9 @@ Verified means observed on the device or the radio, not inferred from code.
 ## What is NOT verified
 
 - **Direct-scoped reply chooses `direct` over `broadcast`.** The logic is written and
-  compiles (`ChatRelay.senderFromMeshUid` → `GeoChat.direct`) but has never executed,
-  because there is **no way to type the reply** — see the blocker immediately below.
+  compiles (`ChatRelay.senderFromMeshUid` → `GeoChat.direct`) but has never executed —
+  until 2026-07-28 there was **no way to type the reply**; the connector fix below opens
+  that path but has not run on hardware.
 - **Delivery receipts end to end.** The engine sends them correctly (direct-scope only,
   addressed recipient, deduped, P0) and inbound receipts now dispatch as `b-t-f-d`, but no
   receipt has been observed arriving.
@@ -51,39 +52,38 @@ Verified means observed on the device or the radio, not inferred from code.
 
 ---
 
-## 🛑 The one blocker in the way of finishing the chat loop
+## The chat-bubble blocker — fix implemented 2026-07-28, NOT yet verified on device
 
-**A mesh contact has no chat bubble, so its conversation cannot be opened.**
+**Was:** a mesh contact had no chat bubble, so its conversation could not be opened. The
+contact carried **only** a `PluginConnector`; ATAK renders that as a plug icon and routes it
+through `ContactConnectorManager`, which had no handler
+(`No registered handler found for connector.plugin: …SEND_CHAT`). A plugin connector is not
+a chat endpoint, so ATAK never offered a chat window — and a `ContactConnectorHandler` was
+tried and abandoned because `handleContact(...)` carries no message text.
 
-Confirmed on device 2026-07-29. A direct message from maestro arrived correctly and ATAK
-created a real 1:1 conversation — the pane logged `chat MAESTRO [MAESTRO]`, not
-`[All Chat Rooms]` — and the auto-receipt went out (`RESP_CODE_OK`). The contact appears in
-ATAK's list with a green presence dot. But in the contact row, `MAESTRO` shows a **plug
-icon** where `All Chat Rooms` and `Groups` show a **chat-bubble icon**. Tapping the plug
-fires our intent and ATAK reports:
+**The fix as implemented** (see `MeshContacts.java`): each peer now carries a single
+**`GeoChatConnector`** — the connector that gives a contact ATAK's own chat bubble and
+conversation UI. Design points, each load-bearing:
 
-```
-No registered handler found for connector.plugin: com.atakmap.android.meshcore.SEND_CHAT
-```
+- **`PluginConnector` is removed, not kept alongside.** Two reasons, both from reading
+  ATAK-CIV 4.6.0.5 source: `ChatManagerMapComponent.sendMessageToDests` prefers a
+  PluginConnector for delivery when one exists (which would bypass `ChatRelay` and its
+  dedup/clipping/direct-scope), and `getDefaultConnector` remembers the operator's
+  last-tapped connector in prefs — on the test device that is the dead plug icon. A single
+  connector short-circuits both.
+- The connector's address is **`127.0.0.1:9:udp`** — loopback so the copy ATAK sends never
+  leaves the device, and port 9 (discard) rather than 17012 because ATAK listens on the
+  GeoChat port and a loopback datagram there would arrive as a phantom inbound message.
+  The send exists only so the comms layer dispatches it, which is what `ChatRelay` overhears.
+- `register()` also repairs contacts left over from an earlier build in the same ATAK
+  session (contacts outlive plugin reloads), swapping their connector set on re-IDENT.
+- The `SEND_CHAT` intent watcher in `MeshCoreDropDownReceiver` is deleted — with no
+  PluginConnector it could never fire again.
 
-**Why:** the contact carries **only** a `PluginConnector`. ATAK renders that as the plug and
-routes it through `ContactConnectorManager`, which has no handler for it. A plugin connector
-is not a chat endpoint, so ATAK never offers a chat window for the peer.
-
-**The fix is NOT a `ContactConnectorHandler.`** That was tried and abandoned for a good
-reason: `handleContact(connectorType, contactUID, connectorAddress)` is an "operator
-activated this connector" callback and **carries no message text**. Registering one would
-only make the plug icon do something; it still would not give you a conversation to type in.
-
-**What to do instead:** give mesh contacts a **chat-capable connector** so ATAK offers its
-own chat bubble and opens the conversation the way it does for All Chat Rooms. Once the
-operator can type, the existing `CommsLogger` relay catches the outbound message exactly as
-it already does for broadcasts — and the direct-scope selection in `ChatRelay` finally gets
-exercised. Look at how `IpConnector` / the built-in chat connectors are attached, and give
-the peer one of those alongside (or instead of) the `PluginConnector`.
-
-Inbound is unaffected and already works; this is purely about the operator being able to
-reply from the ATAK UI.
+**Still to verify on device:** bubble icon on the contact row; conversation opens and the
+operator can type; the typed reply appears in the pane log as `mesh tx direct XXXXXXXX` (not
+broadcast) and decodes on the far radio; a delivery receipt comes back as a tick. Compiled
+and APK built (`assembleCivDebug`), but none of this has been observed on hardware yet.
 
 ---
 
@@ -115,8 +115,8 @@ scope for that infrastructure.
 
 ## Suggested order of work
 
-1. **Give mesh contacts a chat-capable connector, then verify the direct reply.** The
-   blocker section above is the whole task; the reply logic is already written. Use
+1. **Verify the direct reply on hardware.** The connector fix is implemented and built
+   (section above lists exactly what to observe); the reply logic was already written. Use
    maestro's Heltec over **serial** as the transmitter — see the testing note below. Note
    the phone now gets a real GPS fix at the house (`±3 m`), so the position path can be
    re-checked with genuine satellite data rather than an injected mock.
