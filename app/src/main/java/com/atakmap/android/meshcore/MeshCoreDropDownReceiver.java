@@ -598,27 +598,48 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     }
 
     private void promptAutoPliInterval() {
-        final String[] labels = new String[AUTO_PLI_CHOICES.length];
-        for (int i = 0; i < AUTO_PLI_CHOICES.length; i++)
-            labels[i] = "every " + MeshCoreBridge.describeInterval(AUTO_PLI_CHOICES[i]);
+        // NOTE: setMessage() and setItems() both own the AlertDialog content area and the
+        // message silently wins -- the list simply never renders. Since the airtime caution
+        // is the whole point of making the operator choose, build the list as a custom view.
+        Context ctx = getMapView().getContext();
 
-        new android.app.AlertDialog.Builder(getMapView().getContext())
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (12 * ctx.getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad, pad, pad);
+
+        TextView caution = new TextView(ctx);
+        caution.setText("This is shared LoRa airtime. A rate that is fine for two people is "
+                + "antisocial on a busy channel — pick the slowest one that still tells your "
+                + "team what they need.");
+        caution.setPadding(0, 0, 0, pad);
+        box.addView(caution);
+
+        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(ctx)
                 .setTitle("Send my position…")
-                .setMessage("This is shared LoRa airtime. A rate that is fine for two "
-                        + "people is antisocial on a busy channel — pick the slowest one "
-                        + "that still tells your team what they need.")
-                .setItems(labels,
-                        new android.content.DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(android.content.DialogInterface d, int which) {
-                                autoPliSeconds = AUTO_PLI_CHOICES[which];
-                                prefs.edit().putInt(PREF_AUTO_PLI_SECONDS, autoPliSeconds)
-                                        .apply();
-                                applyAutoPli();
-                            }
-                        })
+                .setView(box)
                 .setNegativeButton("Cancel", null)
-                .show();
+                .create();
+
+        for (int i = 0; i < AUTO_PLI_CHOICES.length; i++) {
+            final int seconds = AUTO_PLI_CHOICES[i];
+            Button b = new Button(ctx);
+            b.setAllCaps(false);
+            b.setText((seconds == autoPliSeconds ? "\u25cf  " : "\u25cb  ")
+                    + "every " + MeshCoreBridge.describeInterval(seconds));
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    autoPliSeconds = seconds;
+                    prefs.edit().putInt(PREF_AUTO_PLI_SECONDS, seconds).apply();
+                    applyAutoPli();
+                    dialog.dismiss();
+                }
+            });
+            box.addView(b);
+        }
+
+        dialog.show();
     }
 
     /* ------------------------------ channels ------------------------------ */
