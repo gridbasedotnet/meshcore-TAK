@@ -159,9 +159,14 @@ hierarchy by text/id, so it survives orientation changes that break fixed coordi
 
 - **Build only on the desktop** (`gridbase-mint`, `100.120.87.108`). The EUD has no JDK and
   no Android SDK. `./gradlew assembleCivDebug`, then `scp` the APK.
-- **This repo is NOT Syncthing-mirrored.** GitHub is the only link between machines —
-  `git fetch` and compare before editing. See the memory note
-  `meshcore-tak-repo-not-synced`.
+- 🛑 **This repo is NOT Syncthing-mirrored, and building forces you onto two machines.**
+  Every other repo in `/home/gridbase` mirrors between the desktop and the EUD in seconds;
+  this one does not (no `.stfolder`). GitHub is the **only** link, so the two clones drift
+  silently — the EUD's was once 12 commits behind while `git status` on both said "clean".
+  Because the build has to happen on the desktop and the editing usually happens elsewhere,
+  this WILL come up. Rules: `git fetch` and compare `HEAD` against `origin/main` before
+  editing on either machine, `git pull` on the desktop before every build, and push before
+  switching machines. See the memory note `meshcore-tak-repo-not-synced`.
 - **Codemagic does not report build status to GitHub**; polling `gh api …/status` waits
   forever. Artifacts come from the Codemagic UI.
 - 🛑 **Never run `esptool`, flashing, or `usbreset` against the EUD's USB hub.** It is
