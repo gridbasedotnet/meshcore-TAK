@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!--
+    meshcore-TAK mark. Synthwave/vaporwave: sunset gradient, perspective grid,
+    and a mesh of linked nodes standing in for the sun.
+
+    Built to survive being a 48 px launcher icon, which is where most logos die:
+    no thin strokes, no small text, and the silhouette (circle + horizon + node
+    triangle) still reads when the gradient detail is gone.
+  -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#2b0b4a"/>
+      <stop offset="55%"  stop-color="#7a1b6b"/>
+      <stop offset="100%" stop-color="#12043a"/>
+    </linearGradient>
+
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#ffe259"/>
+      <stop offset="45%"  stop-color="#ff8a3d"/>
+      <stop offset="100%" stop-color="#ff2d95"/>
+    </linearGradient>
+
+    <linearGradient id="grid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#00e5ff" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#00e5ff" stop-opacity="0.95"/>
+    </linearGradient>
+
+    <clipPath id="badge">
+      <rect x="16" y="16" width="480" height="480" rx="96"/>
+    </clipPath>
+
+    <clipPath id="sunClip">
+      <circle cx="256" cy="228" r="118"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#badge)">
+    <rect x="16" y="16" width="480" height="480" fill="url(#sky)"/>
+
+    <!-- Sun disc, with the classic scanline cuts. -->
+    <circle cx="256" cy="228" r="118" fill="url(#sun)"/>
+    <g clip-path="url(#sunClip)" fill="#2b0b4a" opacity="0.55">
+      <rect x="130" y="268" width="252" height="9"/>
+      <rect x="130" y="290" width="252" height="12"/>
+      <rect x="130" y="316" width="252" height="15"/>
+      <rect x="130" y="346" width="252" height="19"/>
+    </g>
+
+    <!-- Horizon -->
+    <rect x="16" y="344" width="480" height="4" fill="#00e5ff" opacity="0.9"/>
+
+    <!-- Perspective grid: verticals converge on the vanishing point. -->
+    <g stroke="url(#grid)" stroke-width="3" fill="none">
+      <path d="M256 348 L-140 512"/>
+      <path d="M256 348 L-16 512"/>
+      <path d="M256 348 L104 512"/>
+      <path d="M256 348 L200 512"/>
+      <path d="M256 348 L256 512"/>
+      <path d="M256 348 L312 512"/>
+      <path d="M256 348 L408 512"/>
+      <path d="M256 348 L528 512"/>
+      <path d="M256 348 L652 512"/>
+    </g>
+    <g stroke="#00e5ff" fill="none" stroke-linecap="round">
+      <path d="M16 366 H496" stroke-width="2.5" opacity="0.45"/>
+      <path d="M16 392 H496" stroke-width="3"   opacity="0.55"/>
+      <path d="M16 426 H496" stroke-width="3.5" opacity="0.7"/>
+      <path d="M16 470 H496" stroke-width="4"   opacity="0.85"/>
+    </g>
+
+    <!-- The mesh: three linked nodes. This is the part that has to read at 48 px. -->
+    <g stroke="#0b0320" stroke-width="14" stroke-linecap="round">
+      <path d="M256 150 L182 262"/>
+      <path d="M256 150 L330 262"/>
+      <path d="M182 262 L330 262"/>
+    </g>
+    <g stroke="#ffffff" stroke-width="7" stroke-linecap="round">
+      <path d="M256 150 L182 262"/>
+      <path d="M256 150 L330 262"/>
+      <path d="M182 262 L330 262"/>
+    </g>
+    <g fill="#ffffff" stroke="#0b0320" stroke-width="7">
+      <circle cx="256" cy="150" r="27"/>
+      <circle cx="182" cy="262" r="22"/>
+      <circle cx="330" cy="262" r="22"/>
+    </g>
+  </g>
+
+  <rect x="16" y="16" width="480" height="480" rx="96"
+        fill="none" stroke="#00e5ff" stroke-width="7" opacity="0.85"/>
+</svg>

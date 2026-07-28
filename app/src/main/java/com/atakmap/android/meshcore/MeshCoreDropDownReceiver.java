@@ -106,6 +106,10 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private final Button scanButton;
     private final Button disconnectButton;
     private final Button sendPliButton;
+    private final Button tabRadio, tabChannels, tabPosition, tabLog;
+    private final View pageRadio, pageChannels, pagePosition, pageLog;
+    private final TextView txChannelView;
+
     private final CheckBox autoPliCheck;
     private final Button autoPliIntervalButton;
     private final TextView autoPliStatusView;
@@ -142,6 +146,9 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
      */
     private BroadcastReceiver adapterWatcher;
 
+    /** Which page is showing; drives the [brackets] on the tab row. */
+    private int currentPage;
+
     private final BluetoothAdapter adapter;
     private BleScanner scanner;
     private BleCompanionTransport transport;
@@ -167,6 +174,17 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         scanButton = templateView.findViewById(R.id.scan);
         disconnectButton = templateView.findViewById(R.id.disconnect);
         sendPliButton = templateView.findViewById(R.id.sendpli);
+        tabRadio = templateView.findViewById(R.id.tabradio);
+        tabChannels = templateView.findViewById(R.id.tabchannels);
+        tabPosition = templateView.findViewById(R.id.tabposition);
+        tabLog = templateView.findViewById(R.id.tablog);
+        pageRadio = templateView.findViewById(R.id.pageradio);
+        pageChannels = templateView.findViewById(R.id.pagechannels);
+        pagePosition = templateView.findViewById(R.id.pageposition);
+        pageLog = templateView.findViewById(R.id.pagelog);
+        txChannelView = templateView.findViewById(R.id.txchannel);
+        wireTabs();
+
         autoPliCheck = templateView.findViewById(R.id.autopli);
         autoPliIntervalButton = templateView.findViewById(R.id.autoplievery);
         autoPliStatusView = templateView.findViewById(R.id.autoplistatus);
@@ -418,6 +436,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         configuredSlots.clear();
         if (autoPliEnabled)
             setAutoPliStatus("auto position paused — no radio connected");
+        refreshTabs();
     }
 
     /* -------------------- CompanionClient.Listener -------------------- */
@@ -447,6 +466,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                 }
                 disconnectButton.setEnabled(true);
                 sendPliButton.setEnabled(true);
+                refreshTabs();
                 createChanButton.setEnabled(true);
                 joinChanButton.setEnabled(true);
                 scanButton.setEnabled(true);
@@ -572,6 +592,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
 
                 addChannelRow(channel.channelIdx, name, configured,
                         configured ? keyFingerprint(channel.secret) : null);
+                refreshTabs();
                 append("channel " + channel.channelIdx + ": " + name
                         + (configured ? "  key-fp " + keyFingerprint(channel.secret)
                                 : "  [empty]"));
@@ -609,6 +630,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
             public void run() {
                 setStatus("Disconnected" + (reason != null ? ": " + reason : ""));
                 append("disconnected" + (reason != null ? ": " + reason : ""));
+                refreshTabs();
                 scheduleReconnect();
                 disconnectButton.setEnabled(false);
                 sendPliButton.setEnabled(false);
@@ -616,6 +638,101 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                 joinChanButton.setEnabled(false);
             }
         });
+    }
+
+    /* ------------------------------- tabs ------------------------------- */
+
+    /**
+     * Readiness colours. Green means "this page is done and the next thing will work";
+     * red means something here still needs the operator. Deliberately only two states --
+     * an amber tier invites arguing about what it means mid-task.
+     */
+    private static final int READY_GREEN = 0xFF3ED66B;
+    private static final int NOT_READY_RED = 0xFFE5484D;
+
+    private void wireTabs() {
+        tabRadio.setAllCaps(false);
+        tabChannels.setAllCaps(false);
+        tabPosition.setAllCaps(false);
+        tabLog.setAllCaps(false);
+
+        tabRadio.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) { showPage(0); }
+        });
+        tabChannels.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) { showPage(1); }
+        });
+        tabPosition.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) { showPage(2); }
+        });
+        tabLog.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) { showPage(3); }
+        });
+
+        showPage(0);
+    }
+
+    private void showPage(int which) {
+        currentPage = which;
+        pageRadio.setVisibility(which == 0 ? View.VISIBLE : View.GONE);
+        pageChannels.setVisibility(which == 1 ? View.VISIBLE : View.GONE);
+        pagePosition.setVisibility(which == 2 ? View.VISIBLE : View.GONE);
+        pageLog.setVisibility(which == 3 ? View.VISIBLE : View.GONE);
+        refreshTabs();
+    }
+
+    /**
+     * Repaint the tab labels. Called after anything that could change readiness, so the
+     * operator can answer "what still needs doing" from the tab row alone.
+     */
+    private void refreshTabs() {
+        boolean radioReady = client != null && client.isReady();
+
+        // A channel is "ready" only if we are transmitting on a real, configured, private
+        // slot. Slot 0 is Public and slot contents can be empty, and either would silently
+        // send nowhere useful.
+        boolean channelReady = radioReady
+                && txChannel != MeshCoreBridge.CHANNEL_PUBLIC
+                && configuredSlots.contains(txChannel);
+
+        // Position is ready when a send would actually carry a fix.
+        boolean positionReady = radioReady && haveSelfFix();
+
+        paintTab(tabRadio, "Radio", radioReady, currentPage == 0);
+        paintTab(tabChannels, "Channel", channelReady, currentPage == 1);
+        paintTab(tabPosition, "Position", positionReady, currentPage == 2);
+        tabLog.setText(currentPage == 3 ? "[ Log ]" : "Log");
+
+        if (txChannelView != null) {
+            String n = channelNames.get(txChannel);
+            txChannelView.setText(radioReady
+                    ? ("transmitting on slot " + txChannel
+                            + (n != null ? " (" + n + ")" : ""))
+                    : "");
+        }
+    }
+
+    /** Label with a leading dot coloured by readiness; brackets mark the open tab. */
+    private void paintTab(Button tab, String label, boolean ready, boolean selected) {
+        String text = "\u25cf " + (selected ? "[" + label + "]" : label);
+        android.text.SpannableString sp = new android.text.SpannableString(text);
+        sp.setSpan(new android.text.style.ForegroundColorSpan(
+                        ready ? READY_GREEN : NOT_READY_RED),
+                0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        tab.setText(sp);
+    }
+
+    private boolean haveSelfFix() {
+        try {
+            com.atakmap.android.maps.Marker self = getMapView().getSelfMarker();
+            return self != null && self.getPoint() != null && self.getPoint().isValid();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /* ---------------------------- reconnect ---------------------------- */
@@ -879,6 +996,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         append("transmitting on slot " + idx + " (" + name + ")");
         setStatus("TX on " + describeTxChannel());
         refreshChannelMarkers();
+        refreshTabs();
     }
 
     private String describeTxChannel() {

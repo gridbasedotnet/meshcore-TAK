@@ -1,151 +1,237 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!--
+  Four pages behind four tabs, rather than one long scroll.
+
+  The pane is a half-width drop-down on a short landscape screen, so a single
+  column meant the operator scrolled past the radio list to reach channels and
+  past both to reach position. Each tab carries a ● that goes green only when
+  that page is actually ready, so "what still needs doing" is answerable without
+  opening anything.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:fadeScrollbars="false"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
     android:layout_marginLeft="3dp"
-    android:layout_marginRight="3dp">
+    android:layout_marginRight="3dp"
+    android:padding="6dp">
+
+    <TextView
+        android:id="@+id/status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingBottom="6dp"
+        android:textStyle="bold"
+        android:text="Idle" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="6dp">
-
-        <TextView
-            android:id="@+id/status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingBottom="6dp"
-            android:textStyle="bold"
-            android:text="Idle" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/scan"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="Scan" />
-
-            <Button
-                android:id="@+id/disconnect"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:enabled="false"
-                android:text="Disconnect" />
-        </LinearLayout>
+        android:orientation="horizontal">
 
         <Button
-            android:id="@+id/sendpli"
-            android:layout_width="match_parent"
+            android:id="@+id/tabradio"
+            android:layout_width="0dp"
+            android:layout_weight="1"
             android:layout_height="wrap_content"
-            android:enabled="false"
-            android:text="Send my position" />
+            android:textSize="12sp"
+            android:text="Radio" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <Button
+            android:id="@+id/tabchannels"
+            android:layout_width="0dp"
+            android:layout_weight="1"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingTop="4dp">
+            android:textSize="12sp"
+            android:text="Channel" />
 
-            <CheckBox
-                android:id="@+id/autopli"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="Auto-send position" />
-
-            <Button
-                android:id="@+id/autoplievery"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="every 2 min" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/autoplistatus"
-            android:layout_width="match_parent"
+        <Button
+            android:id="@+id/tabposition"
+            android:layout_width="0dp"
+            android:layout_weight="1"
             android:layout_height="wrap_content"
-            android:textSize="11sp"
-            android:paddingBottom="4dp"
-            android:text="" />
+            android:textSize="12sp"
+            android:text="Position" />
 
-        <TextView
-            android:layout_width="match_parent"
+        <Button
+            android:id="@+id/tablog"
+            android:layout_width="0dp"
+            android:layout_weight="1"
             android:layout_height="wrap_content"
-            android:paddingTop="8dp"
-            android:textStyle="bold"
-            android:text="Radios" />
-
-        <LinearLayout
-            android:id="@+id/devices"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="8dp"
-            android:textStyle="bold"
-            android:text="Channels  (tap one to transmit on it)" />
-
-        <LinearLayout
-            android:id="@+id/channels"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/createchan"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:enabled="false"
-                android:text="New encrypted" />
-
-            <Button
-                android:id="@+id/joinchan"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:enabled="false"
-                android:text="Join by key" />
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="8dp"
-            android:textStyle="bold"
+            android:textSize="12sp"
             android:text="Log" />
+    </LinearLayout>
 
-        <ScrollView
-            android:id="@+id/logscroll"
+    <!-- ============================ RADIO ============================ -->
+    <ScrollView
+        android:id="@+id/pageradio"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fadeScrollbars="false">
+
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="260dp"
-            android:fillViewport="true">
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/log"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:typeface="monospace"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/scan"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="Scan" />
+
+                <Button
+                    android:id="@+id/disconnect"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:enabled="false"
+                    android:text="Disconnect" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:textStyle="bold"
+                android:text="Radios" />
+
+            <LinearLayout
+                android:id="@+id/devices"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- =========================== CHANNELS =========================== -->
+    <ScrollView
+        android:id="@+id/pagechannels"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:fadeScrollbars="false">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textStyle="bold"
+                android:text="Channels  (tap one to transmit on it)" />
+
+            <LinearLayout
+                android:id="@+id/channels"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/createchan"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:enabled="false"
+                    android:text="New encrypted" />
+
+                <Button
+                    android:id="@+id/joinchan"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:enabled="false"
+                    android:text="Join by key" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- =========================== POSITION =========================== -->
+    <ScrollView
+        android:id="@+id/pageposition"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:fadeScrollbars="false">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <Button
+                android:id="@+id/sendpli"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:enabled="false"
+                android:text="Send my position now" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingTop="4dp">
+
+                <CheckBox
+                    android:id="@+id/autopli"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="Auto-send position" />
+
+                <Button
+                    android:id="@+id/autoplievery"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="every 2 min" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/autoplistatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="11sp"
+                android:paddingBottom="4dp"
+                android:text="" />
+
+            <TextView
+                android:id="@+id/txchannel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:textSize="11sp"
                 android:text="" />
-        </ScrollView>
+        </LinearLayout>
+    </ScrollView>
 
-    </LinearLayout>
-</ScrollView>
+    <!-- ============================= LOG ============================= -->
+    <ScrollView
+        android:id="@+id/pagelog"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:fillViewport="true">
+
+        <TextView
+            android:id="@+id/log"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:typeface="monospace"
+            android:textSize="11sp"
+            android:text="" />
+    </ScrollView>
+
+</LinearLayout>
