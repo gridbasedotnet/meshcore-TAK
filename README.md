@@ -5,8 +5,10 @@ An [ATAK](https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV) plugin
 for off-grid position reporting (PLI) and messaging, in the same spirit as the existing
 Meshtastic ATAK integration.
 
-> **Status: pre-alpha / scaffolding.** The plugin is being reverse-engineered from the official
-> MeshCore, ATAK-CIV, and Meshtastic sources. Nothing builds yet.
+> **Status: working on a developer build of ATAK; not yet shippable.** Position and chat move
+> both ways over LoRa, verified on hardware. It targets ATAK **4.6.0** and loads only on an SDK
+> developer build — retail ATAK needs the 5.x port and tak.gov signing first.
+> **Read `docs/HANDOFF.md` before picking this up.**
 
 ## Why
 
@@ -38,6 +40,7 @@ upstream/            Gitignored working checkouts of the upstream repos.
 docs/
   architecture.md    Design doc — living document, includes open questions.
   protocol-notes.md  Reverse-engineering notes on the MeshCore companion protocol.
+  HANDOFF.md         START HERE — current state, what is verified, and what to do next.
   channels.md        Operator guide: setting up an encrypted channel between two radios.
   chat.md            Chat both ways between ATAK GeoChat and the mesh.
   reference/         Distilled notes from the three upstream repos (not vendored source).

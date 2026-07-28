@@ -1,0 +1,169 @@
+# Handoff — where this stands and what to do next
+
+**Written 2026-07-29 after the session that took the plugin from a template stub to a
+working two-way mesh bridge.** Read this before picking the work back up.
+
+---
+
+## The one-paragraph version
+
+The plugin works. Position and chat move in both directions between ATAK and MeshCore LoRa
+radios, encrypted channels are manageable from the pane, position beacons automatically,
+dropped links recover unattended, and 25 DFW repeaters render as infrastructure on the map.
+All of that is **verified on real hardware**, not just compiled. What it is **not** is
+shippable: it targets ATAK **4.6.0** and runs only on an SDK **developer build** of ATAK.
+No customer can install it until the 5.x port and tak.gov signing are done, and those are
+the whole critical path.
+
+---
+
+## What is verified on hardware
+
+Verified means observed on the device or the radio, not inferred from code.
+
+| Capability | Evidence |
+|---|---|
+| Inbound position → map | `PLI BEEF0003 -> map 32.93460, -97.07810`, marker named from IDENT |
+| Outbound position | `sending PLI … on slot 1` + `RESP_CODE_OK` from the radio |
+| Automatic beaconing | fired at +5 s then every 30 s, `RESP_CODE_OK` each time |
+| Inbound chat → ATAK GeoChat | message appeared in All Chat Rooms, operator confirmed |
+| Outbound chat → mesh | `mesh tx [All Chat Rooms]: test`, decoded on a second radio: `rx GEOCHAT from 7825567D 'proof one'` |
+| Channel list / select / create | slots + key fingerprints listed; created a channel, read it back from the radio |
+| Public-channel refusal | `slot 0 is Public — refusing to transmit MCTAK there` |
+| Reconnect after a drop | BT off → on, back in **7 s**, unattended |
+| Reattach after ATAK restart | last radio reconnected in **1.4 s** |
+| Repeaters on the map | 25 mapped with real coordinates |
+| Peers as ATAK contacts | `MOBILE` appeared in the contact list with a presence dot |
+| Phone-derived GPS | radios need no GPS of their own; position comes from ATAK's self marker |
+
+## What is NOT verified
+
+- **Direct-scoped reply chooses `direct` over `broadcast`.** The logic is written and
+  compiles (`ChatRelay.senderFromMeshUid` → `GeoChat.direct`). We ran out of runway on the
+  BLE pairing dance, not on the code. **This is the first thing to finish.**
+- **Delivery receipts end to end.** The engine sends them correctly (direct-scope only,
+  addressed recipient, deduped, P0) and inbound receipts now dispatch as `b-t-f-d`, but no
+  receipt has been observed arriving.
+- **Out-of-range recovery.** The reconnect fix covers the adapter being switched off. A
+  walk-out-of-range drop uses a *different* path — GATT supervision timeout — never tested.
+- **Anything beyond one desk.** Two radios, ~1 m apart, one operator. No multi-hop through
+  repeaters, no second operator, no distance.
+
+---
+
+## The shipping picture — read this before planning features
+
+**Retail ATAK cannot load this plugin, and won't be able to until two things happen.**
+
+1. **The 5.x port.** We build against ATAK-CIV **4.6.0.5** because that is the newest SDK
+   on public GitHub. Retail ATAK is 5.x and rejects an API-version mismatch outright. The
+   5.x SDK is **tak.gov only** (free account). Expect toolchain work — newer AGP/Gradle/JDK
+   — and re-verification of every SDK call used here: `CommsLogger`, `CotDispatcher`,
+   `Contacts`, `PluginConnector`, `CommsMapComponent`.
+2. **tak.gov signing.** Retail refuses locally-signed plugins regardless of version.
+   Submission is a **source zip** (not an APK) built from a clean tree; `git archive` is
+   the reliable way to produce one. A previous submission failed validation in 2 seconds
+   and the reason was never retrieved — **get the failure detail off the tak.gov build page
+   next time**. Account vetting is 2–5 business days, so start that clock early; it runs in
+   parallel with the port for free.
+
+**Distribution is already designed and is not our problem to solve.** Per
+`~/Downloads/README-auth.md`: identity is Supabase, `takhub_members.plugin_entitled` is the
+licence flag, and `GET https://www.gridbase.net/api/community-download?slug=<slug>` with a
+Bearer token returns a 10-minute signed URL — explicitly "the intended mechanism for in-app
+plugin downloads/updates". An app ships **only** the Supabase URL and publishable key;
+anything needing the service key belongs behind `/api`. Code signing is explicitly out of
+scope for that infrastructure.
+
+---
+
+## Suggested order of work
+
+1. **Finish the direct-reply verification.** Small, and it closes the last open loop.
+   Use maestro's Heltec over **serial** — see the testing note below.
+2. **The 5.x port.** Blocks everything customer-facing. Nothing shipped before this is
+   usable by the person who downloads it.
+3. **tak.gov submission.** After the port, not before — signing a 4.6 artifact produces
+   something nobody can load. Start the account vetting now regardless.
+4. **Entitlement + in-app update.** Sign-in via `POST /api/community-login`, exchange with
+   `verifyOtp`, read the member row for `plugin_entitled`, update through
+   `/api/community-download`. Ask for the `client` parameter mentioned in the auth doc so
+   the magic link deep-links into the app rather than the website. Decide deliberately
+   whether the plugin *enforces* entitlement — enforcement inside a sideloaded APK is soft,
+   and the download gate is where the real leverage is.
+5. **Get it off the bench.** Two operators, real distance, multi-hop through repeaters.
+   Clear these three known defects in the same pass:
+   - `tools/mctak_listen.py` under-drains (fetches one message per push instead of
+     emptying the queue) — this made a working transmitter look dead for three runs
+   - `PUSH_CODE_LOG_RX_DATA` (0x88) is defined but unhandled; frames log as
+     `unparseable/unknown frame`
+   - `Send to unknown contact meshcore-XXXX` still logs on inbound direct chat — it is
+     `CommsMapComponent` resolving a *network endpoint* while relaying our injected chat,
+     not the Contacts registry, and it is non-fatal
+
+**Deliberately deferred:** voice (practical at ~4.4 s airtime for an 8 s codec2 clip, and a
+real differentiator, but post-v1 in the spec and needs codec2 via JNI) and images (~26 s of
+solid transmit for a 5 KB thumbnail, multiplied by every repeater that relays it — ship
+without it).
+
+---
+
+## Traps that cost real time — do not rediscover these
+
+**Test with a SERIAL transmitter, not BLE.** A companion-BLE radio advertises briefly, then
+goes quiet once a session ends; a reset also clears the bond and rotates the PIN. That
+combination cost more time in one session than any actual bug. maestro's Heltec on
+`/dev/heltec-meshcore` has none of those properties. Stop
+`rackpi-meshcore-bridge.service` first (it holds the port) and start it again after.
+
+**MeshCore never pushes inbound traffic at you.** The firmware queues it; the client must
+fetch (`start_auto_message_fetching`). A listener that does not drain reports zero packets
+no matter what arrived — indistinguishable from a dead transmitter.
+
+**`RESP_CODE_OK` means the radio accepted the packet for transmission.** A pane log line
+alone only means the plugin handed bytes to the engine. Neither proves another radio heard
+it; only a second radio does.
+
+**`GeoPoint.isValid()` accepts 0,0**, and ATAK's self marker sits there before it ever has a
+fix. Taking it at face value had the beacon ready to report the operator in the Gulf of
+Guinea, showing green. See `MeshCoreBridge.isUsableFix`.
+
+**meshcore-py bug:** `BLEConnection.connect()` returns `self.address` as its success value,
+but the `device=` branch never sets it — so a *successful* connect is reported as
+`Failed to connect to device`. Pass `address=` **and** `device=` together. Worth an
+upstream issue.
+
+**MCTAK is mixed-endian.** `putSender` is BIG endian (raw key bytes); everything else is
+little. Get it wrong and packets decode into garbage that looks like a range problem.
+
+**ATAK tints tool icons**, so the tile is a mask — an opaque logo renders as a solid white
+square. `ic_meshcore_tool.png` is the white-on-transparent silhouette; `ic_launcher.png` is
+the full-colour badge shown unmodified in Package Mgmt.
+
+**`setMessage()` and `setItems()` fight** in an AlertDialog — the message wins and the list
+silently never renders. Build the list as a custom view, and put it in a `ScrollView` or
+only the first two entries are reachable on this screen.
+
+**If inbound goes silent, power-cycle the radio first.** A session ended with the HT
+delivering every received packet as raw RX log frames and no decoded channel data. Keys
+matched, the link was up, the radio accepted sends. A power cycle fixed it completely. It
+was radio state, not code — do not go looking in the source first.
+
+**Reinstalling the APK clears ATAK's "loaded" flag** for the plugin every time. Use
+`tools/atak-reload-plugin.sh <adb-serial> [apk]`; it resolves every tap from the view
+hierarchy by text/id, so it survives orientation changes that break fixed coordinates.
+
+---
+
+## Environment facts
+
+- **Build only on the desktop** (`gridbase-mint`, `100.120.87.108`). The EUD has no JDK and
+  no Android SDK. `./gradlew assembleCivDebug`, then `scp` the APK.
+- **This repo is NOT Syncthing-mirrored.** GitHub is the only link between machines —
+  `git fetch` and compare before editing. See the memory note
+  `meshcore-tak-repo-not-synced`.
+- **Codemagic does not report build status to GitHub**; polling `gh api …/status` waits
+  forever. Artifacts come from the Codemagic UI.
+- 🛑 **Never run `esptool`, flashing, or `usbreset` against the EUD's USB hub.** It is
+  bus-powered and browning out, and it carries the machine's only network path. See
+  `Homeserver/docs/modules/eud-7212.md` §Hardware findings.
