@@ -74,6 +74,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private BleScanner scanner;
     private BleCompanionTransport transport;
     private CompanionClient client;
+    private MeshCoreBridge bridge;
 
     private final List<String> logLines = new ArrayList<>();
     private final SimpleDateFormat stamp =
@@ -228,11 +229,26 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                 Log.w(TAG, msg);
             }
         });
+        bridge = new MeshCoreBridge(client, new MeshCoreBridge.Events() {
+            @Override
+            public void onLine(final String line) {
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        append(line);
+                    }
+                });
+            }
+        });
         client.setListener(this);
         client.connect();
     }
 
     private void closeSession(String reason) {
+        if (bridge != null) {
+            bridge.shutdown();
+            bridge = null;
+        }
         if (client != null) {
             try {
                 client.disconnect();
@@ -276,6 +292,8 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                 }
                 disconnectButton.setEnabled(true);
                 scanButton.setEnabled(true);
+                if (bridge != null && self != null)
+                    bridge.onReady(self);
                 if (client != null)
                     client.requestContacts(null);
             }
@@ -292,6 +310,8 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                     append("channel data: empty");
                     return;
                 }
+                if (bridge != null)
+                    bridge.onDatagram(data);
                 String snr = String.format(Locale.US, "%.1f dB", data.snrDb());
                 try {
                     Header h = Header.parse(data.data);
