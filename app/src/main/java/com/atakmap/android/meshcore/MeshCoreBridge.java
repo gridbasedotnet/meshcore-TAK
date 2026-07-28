@@ -207,19 +207,23 @@ public final class MeshCoreBridge implements EngineListener {
 
     /** Repeaters are fixed infrastructure — they should not vanish between adverts. */
     private static final int NODE_STALE_SECONDS = 24 * 3600;
-    private static final int PEER_STALE_SECONDS = 3600;
 
     /**
-     * Draw a MeshCore node on the map from its advert.
+     * Draw mesh INFRASTRUCTURE on the map from its advert.
      *
-     * <p>Adverts already carry position, and the plugin was throwing it away — the
-     * contact list scrolled past a dozen repeaters and told the operator nothing about
-     * where their relay coverage actually is. On a mesh, knowing which repeater you are
-     * near is the difference between "no signal" and "move 200 m".
+     * <p>Repeaters only, deliberately. This is a tactical map, and the only thing an
+     * operator needs from a stranger's hardware is "does it extend my coverage" — a
+     * repeater answers yes, a passing chat node answers no. Plotting every node that
+     * adverts would bury the picture under other people's handhelds.
      *
-     * <p>These are NOT MCTAK peers: a repeater cannot decrypt our channel and will never
-     * send a PLI. It is infrastructure, drawn as such, with a long stale time because it
-     * is bolted to a tower and only adverts occasionally.
+     * <p>The other half of the picture — people who share our keys — arrives on its own
+     * through MCTAK: anyone who can decrypt our channel shows up from their PLI/IDENT as
+     * a proper peer with a callsign. That path is unaffected by this filter, which is
+     * why it can afford to be strict.
+     *
+     * <p>A repeater is NOT a peer: it cannot decrypt our channel and will never send a
+     * PLI. It is drawn as an installation with a long stale time, because it is bolted
+     * to a tower and adverts only occasionally.
      */
     public void onContactAdvert(ContactFrame c) {
         if (c == null || c.pubKey == null || c.pubKey.length < 4)
@@ -231,7 +235,12 @@ public final class MeshCoreBridge implements EngineListener {
         if (Math.abs(lat) < 0.000001d && Math.abs(lon) < 0.000001d)
             return;
 
-        boolean infrastructure = (c.type == ADV_REPEATER || c.type == ADV_ROOM);
+        // Repeaters extend coverage; room servers and chat nodes do not. Adding
+        // ADV_ROOM here is the one-line change if store-and-forward ever matters
+        // operationally.
+        if (c.type != ADV_REPEATER)
+            return;
+
         String id = Wire.toHex(new byte[] { c.pubKey[0], c.pubKey[1],
                 c.pubKey[2], c.pubKey[3] });
         String uid = "meshcore-node-" + id;
@@ -242,14 +251,13 @@ public final class MeshCoreBridge implements EngineListener {
             event.setUID(uid);
             // Repeaters/rooms as an installation, plain nodes as a unit. Both friendly:
             // everything on this mesh is ours or a neighbour's, not a threat picture.
-            event.setType(infrastructure ? "a-f-G-I-U-T" : COT_TYPE_FRIEND);
+            event.setType("a-f-G-I-U-T");
             event.setHow("m-g");
 
             CoordinatedTime now = new CoordinatedTime();
             event.setTime(now);
             event.setStart(now);
-            event.setStale(now.addSeconds(infrastructure
-                    ? NODE_STALE_SECONDS : PEER_STALE_SECONDS));
+            event.setStale(now.addSeconds(NODE_STALE_SECONDS));
             event.setPoint(new CotPoint(lat, lon, CotPoint.UNKNOWN,
                     CotPoint.UNKNOWN, CotPoint.UNKNOWN));
 
@@ -260,7 +268,7 @@ public final class MeshCoreBridge implements EngineListener {
             detail.addChild(contact);
 
             CotDetail group = new CotDetail("__group");
-            group.setAttribute("name", infrastructure ? "White" : "Cyan");
+            group.setAttribute("name", "White");
             group.setAttribute("role", "Team Member");
             detail.addChild(group);
 
