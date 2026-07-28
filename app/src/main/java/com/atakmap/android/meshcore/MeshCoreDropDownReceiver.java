@@ -80,6 +80,16 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private static final int[] AUTO_PLI_CHOICES = { 30, 60, 120, 300, 600, 900 };
     private static final int AUTO_PLI_DEFAULT_SECONDS = 120;
 
+    /**
+     * Reconnect backoff. A radio that dropped because it went out of range or lost power
+     * will not come back on the first retry, and hammering it drains both batteries --
+     * so back off, but cap the wait so a radio that returns is picked up promptly.
+     */
+    private static final int RECONNECT_FIRST_DELAY_MS = 5000;
+    private static final int RECONNECT_MAX_DELAY_MS = 60000;
+
+    private static final String PREF_LAST_RADIO = "meshcore.radio.address";
+    private static final String PREF_AUTO_CONNECT = "meshcore.radio.autoconnect";
     private static final String PREF_AUTO_PLI_ON = "meshcore.autopli.enabled";
     private static final String PREF_AUTO_PLI_SECONDS = "meshcore.autopli.seconds";
 
@@ -112,6 +122,14 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private int txChannel = MeshCoreBridge.CHANNEL_PRIVATE;
     private final Map<Integer, String> channelNames = new LinkedHashMap<>();
     private final Set<Integer> configuredSlots = new HashSet<>();
+
+    /** Radio we are attached to, kept so a dropped link can be re-established. */
+    private BluetoothDevice lastDevice;
+    private String lastDeviceName;
+    /** Set when the operator pressed Disconnect: their intent outranks any retry. */
+    private boolean userDisconnected;
+    private int reconnectAttempt;
+    private Runnable pendingReconnect;
 
     private final BluetoothAdapter adapter;
     private BleScanner scanner;
@@ -168,6 +186,9 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         disconnectButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                userDisconnected = true;
+                cancelReconnect();
+                prefs.edit().putBoolean(PREF_AUTO_CONNECT, false).apply();
                 closeSession("user disconnected");
             }
         });
@@ -221,6 +242,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         } else {
             setStatus("Ready");
             showBondedDevices();
+            autoConnectSavedRadio();
         }
     }
 
@@ -312,6 +334,10 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private void connectTo(BluetoothDevice device, String name) {
         if (scanner != null)
             scanner.stopScan();
+        cancelReconnect();
+        userDisconnected = false;
+        lastDevice = device;
+        lastDeviceName = name;
         closeSession(null);
 
         setStatus("Connecting to " + describe(device, name) + "…");
@@ -397,6 +423,14 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                     append("self key " + Wire.toHex(
                             new byte[] { self.pubKey[0], self.pubKey[1],
                                     self.pubKey[2], self.pubKey[3] }));
+                }
+                reconnectAttempt = 0;
+                cancelReconnect();
+                if (lastDevice != null) {
+                    prefs.edit()
+                            .putString(PREF_LAST_RADIO, lastDevice.getAddress())
+                            .putBoolean(PREF_AUTO_CONNECT, true)
+                            .apply();
                 }
                 disconnectButton.setEnabled(true);
                 sendPliButton.setEnabled(true);
@@ -562,12 +596,99 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
             public void run() {
                 setStatus("Disconnected" + (reason != null ? ": " + reason : ""));
                 append("disconnected" + (reason != null ? ": " + reason : ""));
+                scheduleReconnect();
                 disconnectButton.setEnabled(false);
                 sendPliButton.setEnabled(false);
                 createChanButton.setEnabled(false);
                 joinChanButton.setEnabled(false);
             }
         });
+    }
+
+    /* ---------------------------- reconnect ---------------------------- */
+
+    /*
+     * A BLE link drops for ordinary reasons -- the operator walks out of range, the radio
+     * browns out, Android reclaims the connection. Before this, a drop was silent and
+     * permanent: the pane said "Disconnected" and sat there until somebody noticed and
+     * reconnected by hand. In the field that means position reports and chat quietly stop.
+     */
+
+    /** Schedule another attempt at the radio we were last attached to. */
+    private void scheduleReconnect() {
+        if (userDisconnected || lastDevice == null)
+            return;
+        cancelReconnect();
+
+        reconnectAttempt++;
+        // Exponential, capped: a radio that is off will not answer sooner for being asked
+        // more often, but one that comes back should be picked up without a long wait.
+        int delay = RECONNECT_FIRST_DELAY_MS << Math.min(reconnectAttempt - 1, 4);
+        if (delay > RECONNECT_MAX_DELAY_MS)
+            delay = RECONNECT_MAX_DELAY_MS;
+
+        final BluetoothDevice device = lastDevice;
+        final String name = lastDeviceName;
+        pendingReconnect = new Runnable() {
+            @Override
+            public void run() {
+                pendingReconnect = null;
+                if (userDisconnected)
+                    return;
+                if (adapter == null || !adapter.isEnabled()) {
+                    setStatus("Bluetooth is off — reconnect paused");
+                    scheduleReconnect();
+                    return;
+                }
+                append("reconnecting to " + describe(device, name)
+                        + " (attempt " + reconnectAttempt + ")");
+                connectToKeepingAttempts(device, name);
+            }
+        };
+
+        setStatus("Reconnecting in " + (delay / 1000) + "s…");
+        append("link lost — retrying in " + (delay / 1000) + "s");
+        templateView.postDelayed(pendingReconnect, delay);
+    }
+
+    private void cancelReconnect() {
+        if (pendingReconnect != null) {
+            templateView.removeCallbacks(pendingReconnect);
+            pendingReconnect = null;
+        }
+    }
+
+    /**
+     * Reconnect without resetting the attempt counter -- {@link #connectTo} zeroes it
+     * because a hand-picked radio is a fresh intent, but a retry is a continuation.
+     */
+    private void connectToKeepingAttempts(BluetoothDevice device, String name) {
+        int keep = reconnectAttempt;
+        connectTo(device, name);
+        reconnectAttempt = keep;
+    }
+
+    /**
+     * Re-attach to the radio from last time when the pane comes up, so ATAK restarting
+     * does not mean re-running the whole scan/connect/pick-a-channel dance.
+     */
+    private void autoConnectSavedRadio() {
+        if (adapter == null || !adapter.isEnabled())
+            return;
+        if (!prefs.getBoolean(PREF_AUTO_CONNECT, false))
+            return;
+        String addr = prefs.getString(PREF_LAST_RADIO, null);
+        if (addr == null)
+            return;
+        try {
+            BluetoothDevice d = adapter.getRemoteDevice(addr);
+            if (d == null)
+                return;
+            append("reconnecting to the last radio (" + addr + ")");
+            connectTo(d, d.getName());
+        } catch (Exception e) {
+            Log.w(TAG, "could not auto-connect to " + addr, e);
+        }
     }
 
     /* ---------------------------- auto position ---------------------------- */
@@ -986,6 +1107,8 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     /* ------------------------- DropDownReceiver ------------------------- */
 
     public void disposeImpl() {
+        userDisconnected = true;
+        cancelReconnect();
         closeSession(null);
         if (scanner != null)
             scanner.stopScan();
