@@ -7,7 +7,11 @@ import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.content.Intent;
 import android.view.View;
+import android.content.SharedPreferences;
+import android.preference.PreferenceManager;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -69,6 +73,16 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     /** MeshCore channel PSKs are 128-bit; the firmware rejects anything else. */
     private static final int CHANNEL_KEY_LEN = 16;
 
+    /**
+     * Auto-position intervals offered to the operator. This is shared LoRa airtime, so the
+     * shortest option is deliberately 30 s rather than something that looks like GPS.
+     */
+    private static final int[] AUTO_PLI_CHOICES = { 30, 60, 120, 300, 600, 900 };
+    private static final int AUTO_PLI_DEFAULT_SECONDS = 120;
+
+    private static final String PREF_AUTO_PLI_ON = "meshcore.autopli.enabled";
+    private static final String PREF_AUTO_PLI_SECONDS = "meshcore.autopli.seconds";
+
     private final View templateView;
     private final Context pluginContext;
     /** Host app context: the plugin context cannot register receivers or reach system services. */
@@ -80,6 +94,13 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private final Button scanButton;
     private final Button disconnectButton;
     private final Button sendPliButton;
+    private final CheckBox autoPliCheck;
+    private final Button autoPliIntervalButton;
+    private final TextView autoPliStatusView;
+    private final SharedPreferences prefs;
+    private boolean autoPliEnabled;
+    private int autoPliSeconds = AUTO_PLI_DEFAULT_SECONDS;
+
     private final LinearLayout channelList;
     private final Button createChanButton;
     private final Button joinChanButton;
@@ -117,9 +138,21 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         scanButton = templateView.findViewById(R.id.scan);
         disconnectButton = templateView.findViewById(R.id.disconnect);
         sendPliButton = templateView.findViewById(R.id.sendpli);
+        autoPliCheck = templateView.findViewById(R.id.autopli);
+        autoPliIntervalButton = templateView.findViewById(R.id.autoplievery);
+        autoPliStatusView = templateView.findViewById(R.id.autoplistatus);
         channelList = templateView.findViewById(R.id.channels);
         createChanButton = templateView.findViewById(R.id.createchan);
         joinChanButton = templateView.findViewById(R.id.joinchan);
+
+        // ATAK's own preferences, so the operator's choice survives a restart. Without
+        // persistence "configurable" means "re-configure it every launch".
+        prefs = PreferenceManager.getDefaultSharedPreferences(atakContext);
+        autoPliEnabled = prefs.getBoolean(PREF_AUTO_PLI_ON, false);
+        autoPliSeconds = prefs.getInt(PREF_AUTO_PLI_SECONDS, AUTO_PLI_DEFAULT_SECONDS);
+        autoPliCheck.setChecked(autoPliEnabled);
+        autoPliIntervalButton.setAllCaps(false);
+        updateAutoPliLabels();
 
         BluetoothManager bm = (BluetoothManager) atakContext
                 .getSystemService(Context.BLUETOOTH_SERVICE);
@@ -142,7 +175,27 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         sendPliButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                sendSelfPli();
+                if (bridge == null)
+                    append("not connected");
+                else
+                    bridge.sendSelfPosition(false);
+            }
+        });
+
+        autoPliCheck.setOnCheckedChangeListener(
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        autoPliEnabled = checked;
+                        prefs.edit().putBoolean(PREF_AUTO_PLI_ON, checked).apply();
+                        applyAutoPli();
+                    }
+                });
+
+        autoPliIntervalButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                promptAutoPliInterval();
             }
         });
 
@@ -324,6 +377,8 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         channelList.removeAllViews();
         channelNames.clear();
         configuredSlots.clear();
+        if (autoPliEnabled)
+            setAutoPliStatus("auto position paused — no radio connected");
     }
 
     /* -------------------- CompanionClient.Listener -------------------- */
@@ -350,6 +405,21 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                 scanButton.setEnabled(true);
                 if (bridge != null && self != null)
                     bridge.onReady(self);
+                if (bridge != null) {
+                    bridge.setAutoPliStatus(new MeshCoreBridge.AutoPliStatus() {
+                        @Override
+                        public void onAutoPliSent(final long whenMillis) {
+                            post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    setAutoPliStatus("auto position sent "
+                                            + stamp.format(new Date(whenMillis)));
+                                }
+                            });
+                        }
+                    });
+                }
+                applyAutoPli();
                 if (client != null) {
                     // Read every slot so the operator can see which is Public and
                     // which holds a private key before transmitting.
@@ -500,31 +570,55 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         });
     }
 
+    /* ---------------------------- auto position ---------------------------- */
+
     /**
-     * Take ATAK's own position and push it out over the mesh as an MCTAK PLI.
-     * Transmits on the private channel slot -- see MeshCoreBridge.CHANNEL_PRIVATE.
+     * Push the operator's saved choice into the bridge. Called both when the setting
+     * changes and whenever a new session comes up, because the bridge is created fresh
+     * per connection and would otherwise start with beaconing off.
      */
-    private void sendSelfPli() {
-        if (bridge == null) {
-            append("not connected");
-            return;
-        }
-        com.atakmap.android.maps.Marker selfMarker = getMapView().getSelfMarker();
-        if (selfMarker == null || selfMarker.getPoint() == null
-                || !selfMarker.getPoint().isValid()) {
-            append("no self position yet (GPS not fixed)");
-            return;
-        }
-        com.atakmap.coremap.maps.coords.GeoPoint p = selfMarker.getPoint();
-        double alt = p.isAltitudeValid() ? p.getAltitude() : Double.NaN;
+    private void applyAutoPli() {
+        updateAutoPliLabels();
+        if (bridge != null)
+            bridge.setAutoPli(autoPliEnabled, autoPliSeconds);
+        else if (autoPliEnabled)
+            setAutoPliStatus("auto position will start when a radio is connected");
+    }
 
-        Pli pli = Pli.of(System.currentTimeMillis() / 1000L,
-                p.getLatitude(), p.getLongitude(), alt,
-                Double.NaN, Double.NaN, -1, Pli.TEAM_UNKNOWN, Pli.ROLE_UNKNOWN);
+    private void updateAutoPliLabels() {
+        autoPliIntervalButton.setText("every "
+                + MeshCoreBridge.describeInterval(autoPliSeconds));
+        if (!autoPliEnabled)
+            setAutoPliStatus("");
+    }
 
-        append(String.format(Locale.US, "sending PLI %.5f, %.5f on %s",
-                p.getLatitude(), p.getLongitude(), describeTxChannel()));
-        bridge.sendPli(pli);
+    private void setAutoPliStatus(String text) {
+        if (autoPliStatusView != null)
+            autoPliStatusView.setText(text);
+    }
+
+    private void promptAutoPliInterval() {
+        final String[] labels = new String[AUTO_PLI_CHOICES.length];
+        for (int i = 0; i < AUTO_PLI_CHOICES.length; i++)
+            labels[i] = "every " + MeshCoreBridge.describeInterval(AUTO_PLI_CHOICES[i]);
+
+        new android.app.AlertDialog.Builder(getMapView().getContext())
+                .setTitle("Send my position…")
+                .setMessage("This is shared LoRa airtime. A rate that is fine for two "
+                        + "people is antisocial on a busy channel — pick the slowest one "
+                        + "that still tells your team what they need.")
+                .setItems(labels,
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                autoPliSeconds = AUTO_PLI_CHOICES[which];
+                                prefs.edit().putInt(PREF_AUTO_PLI_SECONDS, autoPliSeconds)
+                                        .apply();
+                                applyAutoPli();
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     /* ------------------------------ channels ------------------------------ */

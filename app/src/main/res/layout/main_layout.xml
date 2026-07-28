@@ -48,6 +48,35 @@
             android:enabled="false"
             android:text="Send my position" />
 
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingTop="4dp">
+
+            <CheckBox
+                android:id="@+id/autopli"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:text="Auto-send position" />
+
+            <Button
+                android:id="@+id/autoplievery"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:text="every 2 min" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/autoplistatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="11sp"
+            android:paddingBottom="4dp"
+            android:text="" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

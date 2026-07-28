@@ -101,6 +101,15 @@ public final class MeshCoreBridge implements EngineListener {
     /** Carries chat typed in ATAK back out over the mesh. Armed once a session is up. */
     private final ChatRelay chatRelay;
 
+    /** Repeating position beacon; null when auto position is off. */
+    private ScheduledFuture<?> autoPliTask;
+    private int autoPliSeconds;
+    private long lastAutoPliMillis;
+    private AutoPliStatus autoPliStatus;
+
+    /** Slot the engine is transmitting on, tracked only so sends can be logged usefully. */
+    private int channelIdx = CHANNEL_PRIVATE;
+
     public MeshCoreBridge(final CompanionClient client, Events events) {
         this.events = events;
 
@@ -159,7 +168,12 @@ public final class MeshCoreBridge implements EngineListener {
 
     /** Which channel slot outbound MCTAK traffic uses. */
     public void setChannel(int channelIdx) {
+        this.channelIdx = channelIdx;
         engine.setChannel(channelIdx);
+    }
+
+    int engineChannel() {
+        return channelIdx;
     }
 
     /**
@@ -178,6 +192,104 @@ public final class MeshCoreBridge implements EngineListener {
         }
     }
 
+    /* ------------------------------ auto position ------------------------------ */
+
+    /**
+     * Beacon our own position on a timer.
+     *
+     * <p>Without this the operator only appears to their team in the moments they remember
+     * to press a button, which is not what position reporting means. Off by default and the
+     * interval is the operator's call: on LoRa this is shared airtime, and a rate that is
+     * fine for two people is antisocial on a busy channel.
+     *
+     * @param enabled whether to beacon at all
+     * @param seconds interval between sends
+     */
+    public synchronized void setAutoPli(boolean enabled, int seconds) {
+        if (autoPliTask != null) {
+            autoPliTask.cancel(false);
+            autoPliTask = null;
+        }
+        autoPliSeconds = seconds;
+        if (!enabled || seconds <= 0) {
+            emit("auto position off");
+            return;
+        }
+        // Fixed DELAY, not fixed rate: if the radio stalls we do not want the scheduler
+        // catching up by firing a burst of position reports into a congested channel.
+        autoPliTask = timers.scheduleWithFixedDelay(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    sendSelfPosition(true);
+                } catch (Throwable t) {
+                    // Never let one bad tick kill the repeating task.
+                    Log.e(TAG, "auto PLI tick failed", t);
+                }
+            }
+        }, 5, seconds, TimeUnit.SECONDS);
+        emit("auto position on — every " + describeInterval(seconds));
+    }
+
+    public static String describeInterval(int seconds) {
+        if (seconds % 60 == 0)
+            return (seconds / 60) + " min";
+        return seconds + " s";
+    }
+
+    /**
+     * Read ATAK's own position and put it on the mesh.
+     *
+     * <p>Shared by the button and the timer so both behave identically. Returns false when
+     * there is no usable fix, which is a normal state indoors rather than an error.
+     */
+    public boolean sendSelfPosition(boolean automatic) {
+        com.atakmap.android.maps.Marker self;
+        try {
+            MapView mv = MapView.getMapView();
+            self = (mv != null) ? mv.getSelfMarker() : null;
+        } catch (Exception e) {
+            Log.w(TAG, "self marker unavailable", e);
+            return false;
+        }
+        if (self == null || self.getPoint() == null || !self.getPoint().isValid()) {
+            // Quiet when automatic: a stationary indoor device would otherwise fill the log.
+            if (!automatic)
+                emit("no self position yet (GPS not fixed)");
+            return false;
+        }
+
+        com.atakmap.coremap.maps.coords.GeoPoint p = self.getPoint();
+        double alt = p.isAltitudeValid() ? p.getAltitude() : Double.NaN;
+        Pli pli = Pli.of(System.currentTimeMillis() / 1000L,
+                p.getLatitude(), p.getLongitude(), alt,
+                Double.NaN, Double.NaN, -1, Pli.TEAM_UNKNOWN, Pli.ROLE_UNKNOWN);
+
+        if (!sendPli(pli))
+            return false;
+
+        lastAutoPliMillis = System.currentTimeMillis();
+        if (automatic) {
+            // Reported through the status callback rather than the log: at a 30 s interval
+            // this would otherwise push every inbound message out of a 60-line buffer.
+            if (autoPliStatus != null)
+                autoPliStatus.onAutoPliSent(lastAutoPliMillis);
+        } else {
+            emit(String.format(Locale.US, "sending PLI %.5f, %.5f on %s",
+                    p.getLatitude(), p.getLongitude(), "slot " + engineChannel()));
+        }
+        return true;
+    }
+
+    /** Set by the pane so automatic sends can update a status line instead of the log. */
+    public void setAutoPliStatus(AutoPliStatus cb) {
+        this.autoPliStatus = cb;
+    }
+
+    public interface AutoPliStatus {
+        void onAutoPliSent(long whenMillis);
+    }
+
     /** Send our own position out over the mesh. */
     public boolean sendPli(Pli pli) {
         try {
@@ -191,6 +303,10 @@ public final class MeshCoreBridge implements EngineListener {
     }
 
     public void shutdown() {
+        if (autoPliTask != null) {
+            autoPliTask.cancel(false);
+            autoPliTask = null;
+        }
         if (chatRelay != null)
             chatRelay.unregister();
         try {
