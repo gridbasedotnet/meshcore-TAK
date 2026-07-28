@@ -5,7 +5,9 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.content.Context;
+import android.content.BroadcastReceiver;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.view.View;
 import android.content.SharedPreferences;
 import android.preference.PreferenceManager;
@@ -131,6 +133,15 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private int reconnectAttempt;
     private Runnable pendingReconnect;
 
+    /**
+     * Turning the Android adapter off does NOT reliably deliver STATE_DISCONNECTED to a
+     * registered GATT callback -- the stack tears down and the callback never arrives, so
+     * the session looks alive forever and no retry is ever scheduled. Watching the adapter
+     * directly is the only way to notice. (Walking out of range is different: that fires a
+     * GATT disconnect via supervision timeout and needs no help.)
+     */
+    private BroadcastReceiver adapterWatcher;
+
     private final BluetoothAdapter adapter;
     private BleScanner scanner;
     private BleCompanionTransport transport;
@@ -244,6 +255,8 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
             showBondedDevices();
             autoConnectSavedRadio();
         }
+
+        watchAdapterState();
     }
 
     /* ------------------------------ scanning ------------------------------ */
@@ -606,6 +619,43 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     }
 
     /* ---------------------------- reconnect ---------------------------- */
+    /** Notice the adapter being switched off, which GATT will not tell us about. */
+    private void watchAdapterState() {
+        adapterWatcher = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                if (i == null || !BluetoothAdapter.ACTION_STATE_CHANGED.equals(i.getAction()))
+                    return;
+                int state = i.getIntExtra(BluetoothAdapter.EXTRA_STATE,
+                        BluetoothAdapter.ERROR);
+                if (state == BluetoothAdapter.STATE_TURNING_OFF
+                        || state == BluetoothAdapter.STATE_OFF) {
+                    if (client != null) {
+                        append("Bluetooth turned off — link is down");
+                        closeSession("Bluetooth off");
+                        scheduleReconnect();
+                    }
+                } else if (state == BluetoothAdapter.STATE_ON) {
+                    // Come back promptly rather than sitting out the remaining backoff.
+                    if (!userDisconnected && lastDevice != null && client == null) {
+                        append("Bluetooth back on — reconnecting");
+                        cancelReconnect();
+                        reconnectAttempt = 0;
+                        scheduleReconnect();
+                    }
+                }
+            }
+        };
+        try {
+            atakContext.registerReceiver(adapterWatcher,
+                    new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
+        } catch (Exception e) {
+            Log.w(TAG, "could not watch adapter state", e);
+            adapterWatcher = null;
+        }
+    }
+
+
 
     /*
      * A BLE link drops for ordinary reasons -- the operator walks out of range, the radio
@@ -1109,6 +1159,14 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     public void disposeImpl() {
         userDisconnected = true;
         cancelReconnect();
+        if (adapterWatcher != null) {
+            try {
+                atakContext.unregisterReceiver(adapterWatcher);
+            } catch (Exception ignored) {
+                // already gone; nothing to undo
+            }
+            adapterWatcher = null;
+        }
         closeSession(null);
         if (scanner != null)
             scanner.stopScan();
