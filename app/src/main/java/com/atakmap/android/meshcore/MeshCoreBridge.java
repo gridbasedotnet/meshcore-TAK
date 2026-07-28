@@ -2,6 +2,7 @@
 package com.atakmap.android.meshcore;
 
 import com.atakmap.android.cot.CotMapComponent;
+import com.atakmap.android.maps.MapView;
 import com.atakmap.android.meshcore.companion.ChannelDataRecv;
 import com.atakmap.android.meshcore.companion.CompanionClient;
 import com.atakmap.android.meshcore.companion.SelfInfo;
@@ -25,8 +26,12 @@ import com.atakmap.coremap.cot.event.CotPoint;
 import com.atakmap.coremap.log.Log;
 import com.atakmap.coremap.maps.time.CoordinatedTime;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -55,6 +60,15 @@ public final class MeshCoreBridge implements EngineListener {
     /** Reported by the plugin so mesh contacts are distinguishable from TAK-server tracks. */
     private static final String COT_TYPE_FRIEND = "a-f-G-U-C";
 
+    /** ATAK's chat CoT type; ChatManagerMapComponent listens for these. */
+    private static final String COT_TYPE_CHAT = "b-t-f";
+
+    /** ATAK's name for the broadcast conversation. Must match exactly. */
+    private static final String ALL_CHAT_ROOMS = "All Chat Rooms";
+
+    /** Chat is a discrete event, not a track -- it should not linger as "current". */
+    private static final int CHAT_STALE_SECONDS = 60;
+
     /**
      * Channel slot 0 is Public (standard key) on the shared regional mesh. MCTAK
      * datagrams are a private protocol -- nobody else can decode them, but every
@@ -74,6 +88,15 @@ public final class MeshCoreBridge implements EngineListener {
     private final MctakEngine engine;
     private final ScheduledExecutorService timers;
     private final Events events;
+
+    /**
+     * Callsigns learned from IDENT, so a chat shows a name instead of a hex id. Written
+     * from the engine thread and read when a chat or position arrives -- concurrent.
+     */
+    private final Map<Integer, String> callsigns = new ConcurrentHashMap<>();
+
+    /** Last position per sender, so a chat event carries a location ATAK can anchor to. */
+    private final Map<Integer, CotPoint> lastPoints = new ConcurrentHashMap<>();
 
     public MeshCoreBridge(final CompanionClient client, Events events) {
         this.events = events;
@@ -156,8 +179,8 @@ public final class MeshCoreBridge implements EngineListener {
 
     @Override
     public void onInboundPli(int sender, Pli pli) {
-        String uid = "meshcore-" + String.format(Locale.US, "%08X", sender);
-        String callsign = "MC-" + String.format(Locale.US, "%08X", sender);
+        String uid = meshUid(sender);
+        String callsign = callsignFor(sender);
 
         double lat = pli.lat7 / 1e7;
         double lon = pli.lon7 / 1e7;
@@ -175,8 +198,10 @@ public final class MeshCoreBridge implements EngineListener {
             event.setStart(now);
             event.setStale(now.addSeconds((int) STALE_SECONDS));
 
-            event.setPoint(new CotPoint(lat, lon, hae, CotPoint.UNKNOWN,
-                    CotPoint.UNKNOWN));
+            CotPoint point = new CotPoint(lat, lon, hae, CotPoint.UNKNOWN,
+                    CotPoint.UNKNOWN);
+            event.setPoint(point);
+            lastPoints.put(sender, point);
 
             CotDetail detail = new CotDetail("detail");
 
@@ -218,9 +243,103 @@ public final class MeshCoreBridge implements EngineListener {
         }
     }
 
+    /**
+     * Put an inbound mesh message into ATAK's own GeoChat, rather than only logging it.
+     *
+     * <p>ATAK has no injection API for chat -- {@code ChatManagerMapComponent} listens for
+     * CoT of type {@code b-t-f} and hands it to {@code ChatMessageParser}, so a well-formed
+     * event dispatched inbound is the supported path. The shape below is what that parser
+     * reads: the conversation comes from {@code __chat id}/{@code chatroom}, the participants
+     * from {@code chatgrp}, and the message body from {@code remarks} inner text.
+     */
     @Override
     public void onInboundChat(int sender, GeoChat chat) {
-        emit("chat from " + String.format(Locale.US, "%08X", sender));
+        String senderUid = meshUid(sender);
+        String senderCallsign = callsignFor(sender);
+        String selfUid = selfUid();
+
+        // Which conversation this lands in depends on scope. Broadcast goes to the room
+        // everyone already has open; a room message to that room; a direct message to a
+        // 1:1 thread, which from our side is a conversation with the sender.
+        final String convId;
+        final String convName;
+        switch (chat.scope) {
+            case GeoChat.SCOPE_ROOM:
+                convId = chat.room;
+                convName = chat.room;
+                break;
+            case GeoChat.SCOPE_DIRECT:
+                convId = senderUid;
+                convName = senderCallsign;
+                break;
+            default:
+                convId = ALL_CHAT_ROOMS;
+                convName = ALL_CHAT_ROOMS;
+                break;
+        }
+
+        try {
+            CotEvent event = new CotEvent();
+            // Deterministic message id: a retransmit of the same mesh message produces the
+            // same uuid, so ATAK collapses it instead of showing the text twice.
+            String messageId = UUID.nameUUIDFromBytes(
+                    ("MCTAK." + sender + "." + chat.msgId)
+                            .getBytes(StandardCharsets.UTF_8)).toString();
+
+            event.setUID("GeoChat." + senderUid + "." + convId + "." + messageId);
+            event.setType(COT_TYPE_CHAT);
+            event.setHow("h-g-i-g-o");
+
+            // Use the sender's own send time, not ours -- a message queued on the mesh can
+            // arrive minutes late and should read that way.
+            CoordinatedTime sent = new CoordinatedTime(chat.ts * 1000L);
+            event.setTime(sent);
+            event.setStart(sent);
+            event.setStale(sent.addSeconds(CHAT_STALE_SECONDS));
+
+            CotPoint known = lastPoints.get(sender);
+            event.setPoint(known != null ? known : CotPoint.ZERO);
+
+            CotDetail detail = new CotDetail("detail");
+
+            CotDetail chatDetail = new CotDetail("__chat");
+            chatDetail.setAttribute("parent", "RootContactGroup");
+            chatDetail.setAttribute("groupOwner", "false");
+            chatDetail.setAttribute("messageId", messageId);
+            chatDetail.setAttribute("chatroom", convName);
+            chatDetail.setAttribute("id", convId);
+            chatDetail.setAttribute("senderCallsign", senderCallsign);
+
+            CotDetail chatgrp = new CotDetail("chatgrp");
+            chatgrp.setAttribute("uid0", senderUid);
+            chatgrp.setAttribute("uid1", selfUid);
+            chatgrp.setAttribute("id", convId);
+            chatDetail.addChild(chatgrp);
+            detail.addChild(chatDetail);
+
+            CotDetail link = new CotDetail("link");
+            link.setAttribute("uid", senderUid);
+            link.setAttribute("type", COT_TYPE_FRIEND);
+            link.setAttribute("relation", "p-p");
+            detail.addChild(link);
+
+            CotDetail remarks = new CotDetail("remarks");
+            remarks.setAttribute("source", "BAO.F.ATAK." + senderUid);
+            remarks.setAttribute("to", selfUid);
+            remarks.setAttribute("time", sent.toString());
+            remarks.setInnerText(chat.text);
+            detail.addChild(remarks);
+
+            event.setDetail(detail);
+
+            CotMapComponent.getInternalDispatcher().dispatch(event);
+            emit("chat " + senderCallsign + " [" + convName + "]: " + chat.text);
+        } catch (Exception e) {
+            Log.e(TAG, "failed to dispatch chat from " + senderUid, e);
+            // Still surface the text -- a broken bridge should not lose the message.
+            emit("chat " + senderCallsign + ": " + chat.text
+                    + "  (not delivered to GeoChat: " + e.getClass().getSimpleName() + ")");
+        }
     }
 
     @Override
@@ -231,7 +350,9 @@ public final class MeshCoreBridge implements EngineListener {
     @Override
     public void onInboundIdent(int sender, Ident ident, String resolvedUid,
             String replacedUid) {
-        emit("ident " + String.format(Locale.US, "%08X", sender)
+        if (ident != null && ident.callsign != null && !ident.callsign.isEmpty())
+            callsigns.put(sender, ident.callsign);
+        emit("ident " + callsignFor(sender)
                 + (resolvedUid != null ? " uid " + resolvedUid : ""));
     }
 
@@ -273,6 +394,36 @@ public final class MeshCoreBridge implements EngineListener {
     public void onCounter(EngineCounter counter, int detail) {
         // Counters are high-volume; keep them in logcat only.
         Log.d(TAG, "counter " + counter + " " + detail);
+    }
+
+    /* -------------------------------- naming -------------------------------- */
+
+    /** Stable map uid for a mesh sender; the chat and the marker must agree on it. */
+    private static String meshUid(int sender) {
+        return "meshcore-" + String.format(Locale.US, "%08X", sender);
+    }
+
+    /** IDENT callsign if the sender has announced one, else the hex id. */
+    private String callsignFor(int sender) {
+        String cs = callsigns.get(sender);
+        return (cs != null && !cs.isEmpty())
+                ? cs
+                : "MC-" + String.format(Locale.US, "%08X", sender);
+    }
+
+    /**
+     * Our own uid, as the chat's other participant. Falls back to a literal rather than
+     * throwing: a chat with an odd uid still shows its text, a dropped one shows nothing.
+     */
+    private static String selfUid() {
+        try {
+            String uid = MapView.getDeviceUid();
+            if (uid != null && !uid.isEmpty())
+                return uid;
+        } catch (Exception e) {
+            Log.w(TAG, "device uid unavailable", e);
+        }
+        return "ANDROID-meshcore-self";
     }
 
     private void emit(String line) {
