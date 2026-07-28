@@ -55,6 +55,7 @@ buildscript {
         }
         maven {
             url = takrepoUrl
+            allowInsecureProtocol = true
             credentials {
                 username = takrepoUser
                 password = takrepoPassword
@@ -62,7 +63,7 @@ buildscript {
         }
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:4.2.2'
+        classpath 'com.android.tools.build:gradle:8.2.2'
         if(isDevKitEnabled()) {
             classpath "com.atakmap.gradle:atak-gradle-takdev:${takdevVersion}"
         } else {
@@ -103,14 +104,10 @@ apply plugin: 'com.android.application'
 apply plugin: 'atak-takdev-plugin'
 
 android {
-    compileSdkVersion 26
-    buildToolsVersion "30.0.2"
+    namespace "com.atakmap.android.meshcore.plugin"
+    compileSdk 34
 
-    dexOptions {
-        jumboMode = true
-    }
-
-    lintOptions {
+    lint {
         checkReleaseBuilds true
         // Or, if you prefer, you can continue to check for errors in release builds,
         // but continue the build even when errors are found:
@@ -124,11 +121,9 @@ android {
             def ka = getValueFromPropertiesFile(project.rootProject.file('local.properties'), 'takDebugKeyAlias')
             def kp = getValueFromPropertiesFile(project.rootProject.file('local.properties'), 'takDebugKeyPassword')
 
-            if (kf == null) {
-                 throw new GradleException("No signing key configured!")
+            if (kf != null) {
+                storeFile file(kf)
             }
- 
-            storeFile file(kf)
             if (kfp != null) storePassword kfp
             if (ka != null) keyAlias ka
             if (kp != null) keyPassword kp
@@ -139,11 +134,9 @@ android {
             def ka = getValueFromPropertiesFile(project.rootProject.file('local.properties'), 'takReleaseKeyAlias')
             def kp = getValueFromPropertiesFile(project.rootProject.file('local.properties'), 'takReleaseKeyPassword')
 
-            if (kf == null) {
-                 throw new GradleException("No signing key configured!")
+            if (kf != null) {
+                storeFile file(kf)
             }
-
-            storeFile file(kf)
             if (kfp != null) storePassword kfp
             if (ka != null) keyAlias ka
             if (kp != null) keyPassword kp
@@ -158,7 +151,7 @@ android {
         release {
             minifyEnabled true
             proguardFile 'proguard-gradle.txt'
-            signingConfig signingConfigs.release
+            if (signingConfigs.release.storeFile != null) signingConfig signingConfigs.release
             matchingFallbacks = ['odk']
         }
     }
@@ -257,6 +250,7 @@ android {
 
     defaultConfig {
         minSdkVersion 21
+        targetSdkVersion 34
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86"
         }
