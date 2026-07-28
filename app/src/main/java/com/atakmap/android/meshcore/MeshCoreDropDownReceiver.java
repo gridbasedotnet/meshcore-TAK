@@ -149,6 +149,21 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     /** Which page is showing; drives the [brackets] on the tab row. */
     private int currentPage;
 
+    /**
+     * Readiness was only recomputed on discrete events (session up, channel picked), so a
+     * GPS fix arriving left the Position tab showing red with a perfectly good fix behind
+     * it. Position has no event we can hook cheaply, so tick instead -- repainting four
+     * labels every few seconds costs nothing and keeps the dots honest.
+     */
+    private static final long READINESS_TICK_MS = 5000L;
+    private final Runnable readinessTick = new Runnable() {
+        @Override
+        public void run() {
+            refreshTabs();
+            templateView.postDelayed(this, READINESS_TICK_MS);
+        }
+    };
+
     private final BluetoothAdapter adapter;
     private BleScanner scanner;
     private BleCompanionTransport transport;
@@ -275,6 +290,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         }
 
         watchAdapterState();
+        templateView.postDelayed(readinessTick, READINESS_TICK_MS);
     }
 
     /* ------------------------------ scanning ------------------------------ */
@@ -1303,6 +1319,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     public void disposeImpl() {
         userDisconnected = true;
         cancelReconnect();
+        templateView.removeCallbacks(readinessTick);
         if (adapterWatcher != null) {
             try {
                 atakContext.unregisterReceiver(adapterWatcher);
