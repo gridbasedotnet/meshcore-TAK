@@ -576,6 +576,8 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         post(new Runnable() {
             @Override
             public void run() {
+                if (bridge != null)
+                    bridge.onContactAdvert(contact);
                 append("contact: " + safeContactName(contact));
             }
         });

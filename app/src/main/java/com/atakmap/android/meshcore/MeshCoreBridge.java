@@ -5,6 +5,7 @@ import com.atakmap.android.cot.CotMapComponent;
 import com.atakmap.android.maps.MapView;
 import com.atakmap.android.meshcore.companion.ChannelDataRecv;
 import com.atakmap.android.meshcore.companion.CompanionClient;
+import com.atakmap.android.meshcore.companion.ContactFrame;
 import com.atakmap.android.meshcore.companion.SelfInfo;
 import com.atakmap.android.meshcore.engine.CotOutboundClassifier;
 import com.atakmap.android.meshcore.engine.DatagramSink;
@@ -20,6 +21,7 @@ import com.atakmap.android.meshcore.mctak.GeoChat;
 import com.atakmap.android.meshcore.mctak.Ident;
 import com.atakmap.android.meshcore.mctak.Pli;
 import com.atakmap.android.meshcore.mctak.Receipt;
+import com.atakmap.android.meshcore.mctak.Wire;
 import com.atakmap.coremap.cot.event.CotDetail;
 import com.atakmap.coremap.cot.event.CotEvent;
 import com.atakmap.coremap.cot.event.CotPoint;
@@ -97,6 +99,10 @@ public final class MeshCoreBridge implements EngineListener {
 
     /** Last position per sender, so a chat event carries a location ATAK can anchor to. */
     private final Map<Integer, CotPoint> lastPoints = new ConcurrentHashMap<>();
+
+    /** Nodes already announced to the log, so re-adverts do not spam it. */
+    private final java.util.Set<String> mappedNodes =
+            java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 
     /** Carries chat typed in ATAK back out over the mesh. Armed once a session is up. */
     private final ChatRelay chatRelay;
@@ -189,6 +195,97 @@ public final class MeshCoreBridge implements EngineListener {
             Log.e(TAG, "sendChat failed", e);
             emit("chat send failed: " + e.getClass().getSimpleName());
             return false;
+        }
+    }
+
+    /* ---------------------------- mesh infrastructure ---------------------------- */
+
+    /** MeshCore advert types (firmware ADV_TYPE_*). */
+    private static final int ADV_CHAT = 1;
+    private static final int ADV_REPEATER = 2;
+    private static final int ADV_ROOM = 3;
+
+    /** Repeaters are fixed infrastructure — they should not vanish between adverts. */
+    private static final int NODE_STALE_SECONDS = 24 * 3600;
+    private static final int PEER_STALE_SECONDS = 3600;
+
+    /**
+     * Draw a MeshCore node on the map from its advert.
+     *
+     * <p>Adverts already carry position, and the plugin was throwing it away — the
+     * contact list scrolled past a dozen repeaters and told the operator nothing about
+     * where their relay coverage actually is. On a mesh, knowing which repeater you are
+     * near is the difference between "no signal" and "move 200 m".
+     *
+     * <p>These are NOT MCTAK peers: a repeater cannot decrypt our channel and will never
+     * send a PLI. It is infrastructure, drawn as such, with a long stale time because it
+     * is bolted to a tower and only adverts occasionally.
+     */
+    public void onContactAdvert(ContactFrame c) {
+        if (c == null || c.pubKey == null || c.pubKey.length < 4)
+            return;
+
+        double lat = c.latDeg();
+        double lon = c.lonDeg();
+        // Most contacts advertise without a position; 0,0 is "unset", not the Atlantic.
+        if (Math.abs(lat) < 0.000001d && Math.abs(lon) < 0.000001d)
+            return;
+
+        boolean infrastructure = (c.type == ADV_REPEATER || c.type == ADV_ROOM);
+        String id = Wire.toHex(new byte[] { c.pubKey[0], c.pubKey[1],
+                c.pubKey[2], c.pubKey[3] });
+        String uid = "meshcore-node-" + id;
+        String callsign = (c.name != null && !c.name.isEmpty()) ? c.name : ("node " + id);
+
+        try {
+            CotEvent event = new CotEvent();
+            event.setUID(uid);
+            // Repeaters/rooms as an installation, plain nodes as a unit. Both friendly:
+            // everything on this mesh is ours or a neighbour's, not a threat picture.
+            event.setType(infrastructure ? "a-f-G-I-U-T" : COT_TYPE_FRIEND);
+            event.setHow("m-g");
+
+            CoordinatedTime now = new CoordinatedTime();
+            event.setTime(now);
+            event.setStart(now);
+            event.setStale(now.addSeconds(infrastructure
+                    ? NODE_STALE_SECONDS : PEER_STALE_SECONDS));
+            event.setPoint(new CotPoint(lat, lon, CotPoint.UNKNOWN,
+                    CotPoint.UNKNOWN, CotPoint.UNKNOWN));
+
+            CotDetail detail = new CotDetail("detail");
+
+            CotDetail contact = new CotDetail("contact");
+            contact.setAttribute("callsign", callsign);
+            detail.addChild(contact);
+
+            CotDetail group = new CotDetail("__group");
+            group.setAttribute("name", infrastructure ? "White" : "Cyan");
+            group.setAttribute("role", "Team Member");
+            detail.addChild(group);
+
+            CotDetail remarks = new CotDetail("remarks");
+            remarks.setInnerText("MeshCore " + describeAdvType(c.type)
+                    + " — key " + id + ", via advert");
+            detail.addChild(remarks);
+
+            event.setDetail(detail);
+            CotMapComponent.getInternalDispatcher().dispatch(event);
+
+            if (mappedNodes.add(uid))
+                emit("mapped " + describeAdvType(c.type) + " " + callsign
+                        + String.format(Locale.US, "  %.5f, %.5f", lat, lon));
+        } catch (Exception e) {
+            Log.e(TAG, "failed to map node " + uid, e);
+        }
+    }
+
+    private static String describeAdvType(int t) {
+        switch (t) {
+            case ADV_REPEATER: return "repeater";
+            case ADV_ROOM:     return "room server";
+            case ADV_CHAT:     return "node";
+            default:           return "node (type " + t + ")";
         }
     }
 
