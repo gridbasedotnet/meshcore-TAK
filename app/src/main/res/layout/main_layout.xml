@@ -66,7 +66,8 @@
     <ScrollView
         android:id="@+id/pageradio"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:fadeScrollbars="false">
 
         <LinearLayout
@@ -114,7 +115,8 @@
     <ScrollView
         android:id="@+id/pagechannels"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:visibility="gone"
         android:fadeScrollbars="false">
 
@@ -163,7 +165,8 @@
     <ScrollView
         android:id="@+id/pageposition"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:visibility="gone"
         android:fadeScrollbars="false">
 
@@ -221,7 +224,8 @@
     <ScrollView
         android:id="@+id/pagelog"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:visibility="gone"
         android:fillViewport="true">
 
@@ -233,5 +237,15 @@
             android:textSize="11sp"
             android:text="" />
     </ScrollView>
+
+    <TextView
+        android:id="@+id/footer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="4dp"
+        android:gravity="center"
+        android:textSize="10sp"
+        android:alpha="0.7"
+        android:text="by Gridbase  ·  CAGE 22Q72" />
 
 </LinearLayout>
