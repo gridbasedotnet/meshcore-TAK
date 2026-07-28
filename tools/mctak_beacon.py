@@ -41,6 +41,10 @@ CMD_SEND_CHANNEL_DATA = 62
 DATA_TYPE_DEV = 0xFFFF
 PATH_FLOOD = 0xFF
 KIND_PLI = 0x01
+KIND_IDENT = 0x06
+
+# Ident.CAP_* -- claim only what a beacon actually does.
+CAP_ENC = 1 << 3
 
 ALT_UNKNOWN = 0xFFFF
 COURSE_UNKNOWN = SPEED_UNKNOWN = BATTERY_UNKNOWN = 0xFF
@@ -69,6 +73,26 @@ def mctak_header(kind, sender, seq):
             + struct.pack("<H", seq & 0xFFFF))
 
 
+def ident_body(ts, callsign, atak_uid, caps=0, app_ver=1):
+    """IDENT body (Ident.encodeBody) -- little endian, length-prefixed strings."""
+    cs = callsign.encode("utf-8")[:16]
+    uid = atak_uid.encode("utf-8")[:48]
+    return (struct.pack("<IHBB", ts & 0xFFFFFFFF, caps & 0xFFFF,
+                        app_ver & 0xFF,
+                        ((TEAM_UNKNOWN & 0xF) << 4) | (ROLE_UNKNOWN & 0xF))
+            + bytes([len(cs)]) + cs
+            + bytes([len(uid)]) + uid)
+
+
+def build_ident_frame(channel, sender, seq, callsign, atak_uid):
+    datagram = mctak_header(KIND_IDENT, sender, seq) + ident_body(
+        int(time.time()), callsign, atak_uid)
+    if len(datagram) > 167:
+        raise ValueError("ident datagram %d B > 167" % len(datagram))
+    return struct.pack("<BBBH", CMD_SEND_CHANNEL_DATA, channel,
+                       PATH_FLOOD, DATA_TYPE_DEV) + datagram
+
+
 def build_frame(channel, lat, lon, alt, sender, seq, battery):
     datagram = mctak_header(KIND_PLI, sender, seq) + pli_body(
         int(time.time()), lat, lon, alt, battery)
@@ -90,6 +114,12 @@ async def main():
     ap.add_argument("--sender", default="0xBEEF0001")
     ap.add_argument("--seq", type=int, default=1)
     ap.add_argument("--battery", type=int, default=77)
+    ap.add_argument("--callsign", default="BEACON",
+                    help="callsign announced in the IDENT")
+    ap.add_argument("--uid", default="",
+                    help="ATAK uid announced in the IDENT; defaults to meshcore-<sender>")
+    ap.add_argument("--no-ident", action="store_true",
+                    help="skip the IDENT (engine will count RX_PLI_UNESTABLISHED and drop the PLI)")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args()
 
@@ -110,12 +140,28 @@ async def main():
             sys.exit("protocol v%s < v%d required for CMD_SEND_CHANNEL_DATA"
                      % (ver, MIN_PROTOCOL_VER))
 
+        sender_id = int(a.sender, 16)
+
+        if not a.no_ident:
+            uid = a.uid or ("meshcore-%08X" % sender_id)
+            ident = build_ident_frame(a.channel, sender_id, a.seq,
+                                      a.callsign, uid)
+            print("ident  : %s / %s" % (a.callsign, uid))
+            iev = await mc.commands.send(ident, [EventType.OK, EventType.ERROR],
+                                         timeout=10)
+            if getattr(iev, "type", None) == EventType.ERROR:
+                sys.exit("IDENT REJECTED: %s" % getattr(iev, "payload", None))
+            print("ident  : sent, settling before PLI")
+            # Give the receiver a moment to register the station before the
+            # position arrives, or it is dropped as unestablished.
+            await asyncio.sleep(3)
+
         frame = build_frame(a.channel, a.lat, a.lon, a.alt,
-                            int(a.sender, 16), a.seq, a.battery)
+                            sender_id, a.seq + 1, a.battery)
         print("slot   : %d" % a.channel)
         print("pos    : %.5f, %.5f  alt %.0f m  batt %d%%"
               % (a.lat, a.lon, a.alt, a.battery))
-        print("sender : %08X  seq %d" % (int(a.sender, 16), a.seq))
+        print("sender : %08X  seq %d" % (sender_id, a.seq + 1))
         print("frame  : %s" % frame.hex())
 
         ev = await mc.commands.send(frame, [EventType.OK, EventType.ERROR],
