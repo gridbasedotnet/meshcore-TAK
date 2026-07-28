@@ -19,6 +19,7 @@ import com.atakmap.android.meshcore.engine.PriorityClass;
 import com.atakmap.android.meshcore.engine.TokenBucketGovernor;
 import com.atakmap.android.meshcore.mctak.GeoChat;
 import com.atakmap.android.meshcore.mctak.Ident;
+import com.atakmap.android.meshcore.mctak.Mctak;
 import com.atakmap.android.meshcore.mctak.Pli;
 import com.atakmap.android.meshcore.mctak.Receipt;
 import com.atakmap.android.meshcore.mctak.Wire;
@@ -132,7 +133,7 @@ public final class MeshCoreBridge implements EngineListener {
         DatagramSink sink = new DatagramSink() {
             @Override
             public boolean send(int channelIdx, byte[] datagram) {
-                return client.sendChannelData(channelIdx, com.atakmap.android.meshcore.mctak.Mctak.DATA_TYPE_DEV,
+                return client.sendChannelData(channelIdx, Mctak.DATA_TYPE_DEV,
                         datagram);
             }
         };
@@ -208,6 +209,9 @@ public final class MeshCoreBridge implements EngineListener {
     /** Repeaters are fixed infrastructure — they should not vanish between adverts. */
     private static final int NODE_STALE_SECONDS = 24 * 3600;
 
+    /** Amber — infrastructure, deliberately distinct from any team colour. */
+    private static final int REPEATER_ARGB = 0xFFFFAA00;
+
     /**
      * Draw mesh INFRASTRUCTURE on the map from its advert.
      *
@@ -244,7 +248,12 @@ public final class MeshCoreBridge implements EngineListener {
         String id = Wire.toHex(new byte[] { c.pubKey[0], c.pubKey[1],
                 c.pubKey[2], c.pubKey[3] });
         String uid = "meshcore-node-" + id;
-        String callsign = (c.name != null && !c.name.isEmpty()) ? c.name : ("node " + id);
+        // Prefix the label so a repeater is identifiable at a glance on the map and in
+        // the overlay list, where a 2525 symbol alone is easy to mistake for a unit.
+        String raw = (c.name != null && !c.name.isEmpty()) ? c.name : ("node " + id);
+        String callsign = raw.toUpperCase(Locale.US).contains("RPT")
+                || raw.toUpperCase(Locale.US).contains("REPEATER")
+                ? raw : ("RPT " + raw);
 
         try {
             CotEvent event = new CotEvent();
@@ -272,9 +281,16 @@ public final class MeshCoreBridge implements EngineListener {
             group.setAttribute("role", "Team Member");
             detail.addChild(group);
 
+            // Amber: infrastructure, deliberately not a team colour. A repeater is not a
+            // teammate and should not read as one at a glance.
+            CotDetail colour = new CotDetail("color");
+            colour.setAttribute("argb", String.valueOf(REPEATER_ARGB));
+            detail.addChild(colour);
+
             CotDetail remarks = new CotDetail("remarks");
-            remarks.setInnerText("MeshCore " + describeAdvType(c.type)
-                    + " — key " + id + ", via advert");
+            remarks.setInnerText("MeshCore repeater — key " + id
+                    + "\nrelays our traffic but cannot read it (no channel key)"
+                    + "\nposition from its own advert");
             detail.addChild(remarks);
 
             event.setDetail(detail);
@@ -607,9 +623,61 @@ public final class MeshCoreBridge implements EngineListener {
         }
     }
 
+    /**
+     * Turn an inbound RECEIPT into ATAK's own delivery/read tick.
+     *
+     * <p>The engine already sends these correctly — direct-scoped chat only, addressed
+     * recipient only, deduped, at P0 — but the inbound half stopped at a log line, so
+     * the sender never saw confirmation in the place they were looking: the chat window.
+     *
+     * <p>There is no radio-level ack for a channel send, and there cannot be: a broadcast
+     * has no defined recipient set for the firmware to wait on. This is the application
+     * answering that, which is why receipts are scoped to direct messages — the one case
+     * where "delivered" has an unambiguous meaning.
+     */
     @Override
     public void onInboundReceipt(int sender, Receipt receipt) {
-        emit("receipt from " + String.format(Locale.US, "%08X", sender));
+        if (receipt == null) {
+            emit("receipt from " + String.format(Locale.US, "%08X", sender) + " (empty)");
+            return;
+        }
+        boolean read = receipt.rtype == Receipt.RTYPE_READ;
+        String who = callsignFor(sender);
+
+        try {
+            // The original message's uid, per the §5.2 convention, so ATAK can match the
+            // receipt to the message the operator actually sent.
+            String messageUid = "MCTAK." + Mctak.hex8(receipt.origSender)
+                    + "." + Mctak.hex8(receipt.msgId);
+
+            CotEvent event = new CotEvent();
+            event.setUID(messageUid);
+            event.setType(read ? "b-t-f-r" : "b-t-f-d");
+            event.setHow("h-g-i-g-o");
+
+            CoordinatedTime now = new CoordinatedTime();
+            event.setTime(now);
+            event.setStart(now);
+            event.setStale(now.addSeconds(CHAT_STALE_SECONDS));
+            event.setPoint(CotPoint.ZERO);
+
+            CotDetail detail = new CotDetail("detail");
+            CotDetail chatDetail = new CotDetail("__chat");
+            chatDetail.setAttribute("messageId", messageUid);
+            chatDetail.setAttribute("senderCallsign", who);
+            chatDetail.setAttribute("id", meshUid(sender));
+            detail.addChild(chatDetail);
+            event.setDetail(detail);
+
+            CotMapComponent.getInternalDispatcher().dispatch(event);
+        } catch (Exception e) {
+            Log.e(TAG, "failed to dispatch receipt", e);
+        }
+
+        // Always report it in the pane: the ATAK tick only appears if the message is
+        // still in that conversation, and the operator is owed the fact either way.
+        emit((read ? "READ" : "delivered") + " — " + who
+                + " got msg " + Mctak.hex8(receipt.msgId));
     }
 
     @Override
