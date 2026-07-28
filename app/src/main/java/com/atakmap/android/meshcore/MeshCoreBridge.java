@@ -193,6 +193,24 @@ public final class MeshCoreBridge implements EngineListener {
     }
 
     /* ------------------------------ auto position ------------------------------ */
+    /**
+     * Whether a point is worth transmitting.
+     *
+     * <p>GeoPoint.isValid() accepts 0,0 — and ATAK's self marker sits there before it ever
+     * has a fix. Taking isValid() at face value meant the pane showed "ready" and the
+     * beacon would have reported the operator in the Gulf of Guinea, every interval, with
+     * total confidence. A position that is confidently wrong is worse than none: teammates
+     * act on it.
+     */
+    public static boolean isUsableFix(com.atakmap.coremap.maps.coords.GeoPoint p) {
+        if (p == null || !p.isValid())
+            return false;
+        // Exactly 0,0 is the uninitialised marker, not Null Island. Nobody is there.
+        return Math.abs(p.getLatitude()) > 0.000001d
+                || Math.abs(p.getLongitude()) > 0.000001d;
+    }
+
+
 
     /**
      * Beacon our own position on a timer.
@@ -252,7 +270,7 @@ public final class MeshCoreBridge implements EngineListener {
             Log.w(TAG, "self marker unavailable", e);
             return false;
         }
-        if (self == null || self.getPoint() == null || !self.getPoint().isValid()) {
+        if (self == null || !isUsableFix(self.getPoint())) {
             // Quiet when automatic: a stationary indoor device would otherwise fill the log.
             if (!automatic)
                 emit("no self position yet (GPS not fixed)");

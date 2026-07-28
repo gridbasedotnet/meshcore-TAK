@@ -721,7 +721,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
             // from one they typed in an hour ago, and a stale position is worse than none.
             try {
                 com.atakmap.android.maps.Marker self = getMapView().getSelfMarker();
-                if (self != null && self.getPoint() != null && self.getPoint().isValid()) {
+                if (self != null && MeshCoreBridge.isUsableFix(self.getPoint())) {
                     if (sb.length() > 0)
                         sb.append('\n');
                     sb.append(String.format(Locale.US, "would send %.5f, %.5f",
@@ -751,7 +751,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private boolean haveSelfFix() {
         try {
             com.atakmap.android.maps.Marker self = getMapView().getSelfMarker();
-            return self != null && self.getPoint() != null && self.getPoint().isValid();
+            return self != null && MeshCoreBridge.isUsableFix(self.getPoint());
         } catch (Exception e) {
             return false;
         }
