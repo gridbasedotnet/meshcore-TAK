@@ -158,6 +158,22 @@ public final class ChatRelay implements CommsLogger {
             }
 
             String room = chat.getAttribute("chatroom");
+
+            // If this reply is addressed to a mesh peer, send it scope 1 rather than
+            // broadcasting. That matters beyond tidiness: a direct message is the only
+            // scope the far end acknowledges, so a broadcast reply can never come back
+            // as a delivery tick no matter how well the rest of the chain works.
+            Integer dest = null;
+            CotDetail grp = chat.getFirstChildByName(0, "chatgrp");
+            for (String key : new String[] { "uid1", "uid0" }) {
+                String cand = (grp != null) ? grp.getAttribute(key) : null;
+                dest = senderFromMeshUid(cand);
+                if (dest != null)
+                    break;
+            }
+            if (dest == null)
+                dest = senderFromMeshUid(chat.getAttribute("id"));
+
             long ts = System.currentTimeMillis() / 1000L;
             // msgId is scoped per sender and must be non-zero.
             int msgId = (key != null) ? key.hashCode() : (int) ts;
@@ -167,14 +183,20 @@ public final class ChatRelay implements CommsLogger {
             int max = GeoChat.maxTextBytes(GeoChat.SCOPE_BROADCAST, 0, false);
             String sent = clip(text, max);
 
-            if (!bridge.sendChat(GeoChat.broadcast(ts, msgId, sent)))
+            boolean ok = (dest != null)
+                    ? bridge.sendChat(GeoChat.direct(ts, msgId, dest, sent))
+                    : bridge.sendChat(GeoChat.broadcast(ts, msgId, sent));
+            if (!ok)
                 return;
 
+            String how = (dest != null)
+                    ? String.format(Locale.US, "direct %08X", dest) : "broadcast";
             if (!sent.equals(text)) {
                 emit(String.format(Locale.US,
-                        "mesh tx (truncated to %d B): %s", max, sent));
+                        "mesh tx %s (truncated to %d B): %s", how, max, sent));
             } else {
-                emit("mesh tx" + (room != null ? " [" + room + "]" : "") + ": " + sent);
+                emit("mesh tx " + how
+                        + (room != null ? " [" + room + "]" : "") + ": " + sent);
             }
         } catch (Exception e) {
             Log.e(TAG, "failed to relay chat to the mesh", e);
@@ -198,6 +220,18 @@ public final class ChatRelay implements CommsLogger {
             return dec.decode(bb).toString();
         } catch (Exception e) {
             return text.substring(0, Math.min(text.length(), maxBytes));
+        }
+    }
+
+
+    /** Recover a mesh sender id from a uid we minted ("meshcore-XXXXXXXX"). */
+    private static Integer senderFromMeshUid(String uid) {
+        if (uid == null || !uid.startsWith("meshcore-"))
+            return null;
+        try {
+            return (int) Long.parseLong(uid.substring("meshcore-".length()), 16);
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 
