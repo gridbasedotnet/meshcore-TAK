@@ -668,7 +668,11 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private void scheduleReconnect() {
         if (userDisconnected || lastDevice == null)
             return;
-        cancelReconnect();
+        // One drop reaches us twice: the adapter watcher sees it, and tearing the session
+        // down then raises onDisconnected as well. Without this guard each drop bumps the
+        // backoff twice, so a blip that should retry in 5 s waits 20 s instead.
+        if (pendingReconnect != null)
+            return;
 
         reconnectAttempt++;
         // Exponential, capped: a radio that is off will not answer sooner for being asked
