@@ -69,6 +69,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private final LinearLayout deviceList;
     private final Button scanButton;
     private final Button disconnectButton;
+    private final Button sendPliButton;
 
     private final BluetoothAdapter adapter;
     private BleScanner scanner;
@@ -94,6 +95,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         deviceList = templateView.findViewById(R.id.devices);
         scanButton = templateView.findViewById(R.id.scan);
         disconnectButton = templateView.findViewById(R.id.disconnect);
+        sendPliButton = templateView.findViewById(R.id.sendpli);
 
         BluetoothManager bm = (BluetoothManager) atakContext
                 .getSystemService(Context.BLUETOOTH_SERVICE);
@@ -110,6 +112,13 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
             @Override
             public void onClick(View v) {
                 closeSession("user disconnected");
+            }
+        });
+
+        sendPliButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sendSelfPli();
             }
         });
 
@@ -271,6 +280,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
             append(reason);
         }
         disconnectButton.setEnabled(false);
+        sendPliButton.setEnabled(false);
     }
 
     /* -------------------- CompanionClient.Listener -------------------- */
@@ -291,6 +301,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                                     self.pubKey[2], self.pubKey[3] }));
                 }
                 disconnectButton.setEnabled(true);
+                sendPliButton.setEnabled(true);
                 scanButton.setEnabled(true);
                 if (bridge != null && self != null)
                     bridge.onReady(self);
@@ -398,8 +409,36 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                 setStatus("Disconnected" + (reason != null ? ": " + reason : ""));
                 append("disconnected" + (reason != null ? ": " + reason : ""));
                 disconnectButton.setEnabled(false);
+                sendPliButton.setEnabled(false);
             }
         });
+    }
+
+    /**
+     * Take ATAK's own position and push it out over the mesh as an MCTAK PLI.
+     * Transmits on the private channel slot -- see MeshCoreBridge.CHANNEL_PRIVATE.
+     */
+    private void sendSelfPli() {
+        if (bridge == null) {
+            append("not connected");
+            return;
+        }
+        com.atakmap.android.maps.Marker selfMarker = getMapView().getSelfMarker();
+        if (selfMarker == null || selfMarker.getPoint() == null
+                || !selfMarker.getPoint().isValid()) {
+            append("no self position yet (GPS not fixed)");
+            return;
+        }
+        com.atakmap.coremap.maps.coords.GeoPoint p = selfMarker.getPoint();
+        double alt = p.isAltitudeValid() ? p.getAltitude() : Double.NaN;
+
+        Pli pli = Pli.of(System.currentTimeMillis() / 1000L,
+                p.getLatitude(), p.getLongitude(), alt,
+                Double.NaN, Double.NaN, -1, Pli.TEAM_UNKNOWN, Pli.ROLE_UNKNOWN);
+
+        append(String.format(Locale.US, "sending PLI %.5f, %.5f on private ch",
+                p.getLatitude(), p.getLongitude()));
+        bridge.sendPli(pli);
     }
 
     /* -------------------------------- util -------------------------------- */

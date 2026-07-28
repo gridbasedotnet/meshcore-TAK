@@ -55,6 +55,17 @@ public final class MeshCoreBridge implements EngineListener {
     /** Reported by the plugin so mesh contacts are distinguishable from TAK-server tracks. */
     private static final String COT_TYPE_FRIEND = "a-f-G-U-C";
 
+    /**
+     * Channel slot 0 is Public (standard key) on the shared regional mesh. MCTAK
+     * datagrams are a private protocol -- nobody else can decode them, but every
+     * repeater still relays them, so transmitting on Public burns shared airtime
+     * with traffic that is junk to everyone but us.
+     *
+     * <p>Default to slot 1 (private). Change deliberately, never by accident.
+     */
+    public static final int CHANNEL_PRIVATE = 1;
+    public static final int CHANNEL_PUBLIC = 0;
+
     /** Text surfaced to the pane's log. */
     public interface Events {
         void onLine(String line);
@@ -102,7 +113,7 @@ public final class MeshCoreBridge implements EngineListener {
         this.engine = new MctakEngine(sink, this, EngineClock.SYSTEM, scheduler,
                 new TokenBucketGovernor(), new LruDedupTables(),
                 new CotOutboundClassifier(), new FountainTransferEngine(),
-                0 /* channel 0 */, new Random().nextInt(0xFFFF));
+                CHANNEL_PRIVATE, new Random().nextInt(0xFFFF));
     }
 
     /* --------------------------- session plumbing --------------------------- */
@@ -113,6 +124,23 @@ public final class MeshCoreBridge implements EngineListener {
 
     public void onDatagram(ChannelDataRecv d) {
         engine.onDatagram(d);
+    }
+
+    /** Which channel slot outbound MCTAK traffic uses. */
+    public void setChannel(int channelIdx) {
+        engine.setChannel(channelIdx);
+    }
+
+    /** Send our own position out over the mesh. */
+    public boolean sendPli(Pli pli) {
+        try {
+            engine.sendPli(pli);
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "sendPli failed", e);
+            emit("send failed: " + e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     public void shutdown() {
