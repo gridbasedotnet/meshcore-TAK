@@ -708,11 +708,33 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         tabLog.setText(currentPage == 3 ? "[ Log ]" : "Log");
 
         if (txChannelView != null) {
-            String n = channelNames.get(txChannel);
-            txChannelView.setText(radioReady
-                    ? ("transmitting on slot " + txChannel
-                            + (n != null ? " (" + n + ")" : ""))
-                    : "");
+            StringBuilder sb = new StringBuilder();
+            if (radioReady) {
+                String n = channelNames.get(txChannel);
+                sb.append("transmitting on slot ").append(txChannel);
+                if (n != null)
+                    sb.append(" (").append(n).append(")");
+            }
+            // Show the position that would actually go out. ATAK keeps the last known or
+            // manually-entered point when GPS drops, so "valid" is not the same as
+            // "current" -- without seeing the numbers the operator cannot tell a live fix
+            // from one they typed in an hour ago, and a stale position is worse than none.
+            try {
+                com.atakmap.android.maps.Marker self = getMapView().getSelfMarker();
+                if (self != null && self.getPoint() != null && self.getPoint().isValid()) {
+                    if (sb.length() > 0)
+                        sb.append('\n');
+                    sb.append(String.format(Locale.US, "would send %.5f, %.5f",
+                            self.getPoint().getLatitude(), self.getPoint().getLongitude()));
+                } else {
+                    if (sb.length() > 0)
+                        sb.append('\n');
+                    sb.append("no position — nothing to send");
+                }
+            } catch (Exception ignored) {
+                // cosmetic only
+            }
+            txChannelView.setText(sb.toString());
         }
     }
 
