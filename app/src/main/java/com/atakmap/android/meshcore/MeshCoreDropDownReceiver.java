@@ -615,9 +615,14 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         caution.setPadding(0, 0, 0, pad);
         box.addView(caution);
 
+        // The pane runs on a short landscape screen: without a scroller only the first
+        // two intervals are reachable and the rest are silently cut off.
+        android.widget.ScrollView scroller = new android.widget.ScrollView(ctx);
+        scroller.addView(box);
+
         final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(ctx)
                 .setTitle("Send my position…")
-                .setView(box)
+                .setView(scroller)
                 .setNegativeButton("Cancel", null)
                 .create();
 
