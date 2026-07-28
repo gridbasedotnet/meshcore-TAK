@@ -68,13 +68,20 @@
             android:textStyle="bold"
             android:text="Log" />
 
-        <TextView
-            android:id="@+id/log"
+        <ScrollView
+            android:id="@+id/logscroll"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:typeface="monospace"
-            android:textSize="11sp"
-            android:text="" />
+            android:layout_height="260dp"
+            android:fillViewport="true">
+
+            <TextView
+                android:id="@+id/log"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:typeface="monospace"
+                android:textSize="11sp"
+                android:text="" />
+        </ScrollView>
 
     </LinearLayout>
 </ScrollView>

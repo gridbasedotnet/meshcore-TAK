@@ -58,6 +58,9 @@ public final class CompanionClient {
         /** A contact record arrived (contacts iteration or new-advert push). */
         void onContact(ContactFrame contact);
 
+        /** A channel slot's name and PSK, in reply to {@link #requestChannel(int)}. */
+        void onChannelInfo(ChannelInfo channel);
+
         /** An ACK for an earlier direct send arrived. */
         void onSendConfirmed(SendConfirmedPush confirmed);
 
@@ -201,6 +204,24 @@ public final class CompanionClient {
     }
 
     /** Start a contacts iteration; results arrive via {@link Listener#onContact}. */
+    /** Ask the radio for a channel slot's configuration. */
+    public synchronized boolean requestChannel(int channelIdx) {
+        if (state != State.READY)
+            return false;
+        return transport.sendFrame(CompanionFrames.getChannel(channelIdx));
+    }
+
+    /**
+     * Write a channel slot. The secret must be 16 bytes -- the firmware only
+     * supports 128-bit channel PSKs.
+     */
+    public synchronized boolean setChannel(int channelIdx, String name, byte[] secret) {
+        if (state != State.READY)
+            return false;
+        return transport.sendFrame(
+                CompanionFrames.setChannel(channelIdx, name, secret));
+    }
+
     public synchronized boolean requestContacts(Long sinceOrNull) {
         if (state != State.READY)
             return false;

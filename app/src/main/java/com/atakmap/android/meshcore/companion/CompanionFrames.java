@@ -292,6 +292,28 @@ public final class CompanionFrames {
     }
 
     /**
+     * {@code {32, channel_idx, name[32], secret[16]}} — write a channel slot.
+     *
+     * <p>Layout and the 128-bit-only constraint are from the firmware
+     * (companion_radio/MyMesh.cpp): a 32-byte secret is rejected with
+     * ERR_CODE_UNSUPPORTED_CMD. The name is NUL padded to 32 bytes.
+     */
+    public static byte[] setChannel(int channelIdx, String name, byte[] secret) {
+        checkU8(channelIdx, "channelIdx");
+        if (secret == null || secret.length != 16)
+            throw new IllegalArgumentException(
+                    "channel secret must be 16 bytes (128-bit); got "
+                            + (secret == null ? "null" : secret.length));
+        byte[] nameBytes = Wire.utf8Truncated(name == null ? "" : name, 32);
+        byte[] f = new byte[2 + 32 + 16];
+        f[0] = CMD_SET_CHANNEL;
+        f[1] = (byte) channelIdx;
+        System.arraycopy(nameBytes, 0, f, 2, Math.min(nameBytes.length, 32));
+        System.arraycopy(secret, 0, f, 34, 16);
+        return f;
+    }
+
+    /**
      * {@code {6, secs u32}} — set the device RTC (unix seconds). The firmware rejects times
      * earlier than its current clock.
      */

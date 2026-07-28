@@ -305,8 +305,13 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                 scanButton.setEnabled(true);
                 if (bridge != null && self != null)
                     bridge.onReady(self);
-                if (client != null)
+                if (client != null) {
+                    // Read the first few slots so the operator can see which is
+                    // Public and which is private before transmitting.
+                    for (int i = 0; i < 4; i++)
+                        client.requestChannel(i);
                     client.requestContacts(null);
+                }
             }
         });
     }
@@ -374,6 +379,30 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
             @Override
             public void run() {
                 append("contact: " + safeContactName(contact));
+            }
+        });
+    }
+
+    @Override
+    public void onChannelInfo(final com.atakmap.android.meshcore.companion.ChannelInfo channel) {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                if (channel == null)
+                    return;
+                boolean configured = false;
+                if (channel.secret != null) {
+                    for (byte b : channel.secret) {
+                        if (b != 0) {
+                            configured = true;
+                            break;
+                        }
+                    }
+                }
+                append("channel " + channel.channelIdx + ": "
+                        + (channel.name != null && !channel.name.isEmpty()
+                                ? channel.name : "(unnamed)")
+                        + (configured ? "  [key set]" : "  [empty]"));
             }
         });
     }
@@ -500,9 +529,12 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     }
 
     private void append(String line) {
-        logLines.add(stamp.format(new Date()) + "  " + line);
+        // Newest first: the pane is short and the interesting line is always the
+        // one that just arrived. Appending downward hid send confirmations below
+        // the fold once the contact list filled the view.
+        logLines.add(0, stamp.format(new Date()) + "  " + line);
         while (logLines.size() > MAX_LOG_LINES)
-            logLines.remove(0);
+            logLines.remove(logLines.size() - 1);
         StringBuilder sb = new StringBuilder();
         for (String l : logLines)
             sb.append(l).append('\n');
