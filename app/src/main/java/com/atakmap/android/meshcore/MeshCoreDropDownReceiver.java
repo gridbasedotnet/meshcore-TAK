@@ -15,9 +15,21 @@ import com.atak.plugins.impl.PluginLayoutInflater;
 import com.atakmap.android.dropdown.DropDown.OnStateListener;
 import com.atakmap.android.dropdown.DropDownReceiver;
 import com.atakmap.android.maps.MapView;
-import com.atakmap.android.meshcore.companion.CompanionTransport;
+import com.atakmap.android.meshcore.companion.ChannelDataRecv;
+import com.atakmap.android.meshcore.companion.ChannelMsgRecvV3;
+import com.atakmap.android.meshcore.companion.CompanionClient;
+import com.atakmap.android.meshcore.companion.CompanionLogger;
+import com.atakmap.android.meshcore.companion.ContactFrame;
+import com.atakmap.android.meshcore.companion.ContactMsgRecvV3;
+import com.atakmap.android.meshcore.companion.DeviceInfo;
+import com.atakmap.android.meshcore.companion.SelfInfo;
+import com.atakmap.android.meshcore.companion.SendConfirmedPush;
 import com.atakmap.android.meshcore.companion.ble.BleCompanionTransport;
 import com.atakmap.android.meshcore.companion.ble.BleScanner;
+import com.atakmap.android.meshcore.mctak.Header;
+import com.atakmap.android.meshcore.mctak.Mctak;
+import com.atakmap.android.meshcore.mctak.Pli;
+import com.atakmap.android.meshcore.mctak.Wire;
 import com.atakmap.android.meshcore.plugin.R;
 import com.atakmap.coremap.log.Log;
 
@@ -28,22 +40,24 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Plugin UI: find MeshCore radios over BLE, connect to one, and watch traffic.
+ * Plugin UI: find MeshCore radios over BLE, run a companion session, and show what
+ * arrives.
  *
- * <p>Deliberately thin — it drives {@link BleScanner} and {@link BleCompanionTransport}
- * and reports what they do. Protocol decode and the transfer engine live below this
- * layer; this pane exists so the radio link can be established and observed.
+ * <p>Sits on {@link CompanionClient} rather than the raw transport, so the firmware
+ * handshake, contact iteration and frame draining are handled for us and the pane sees
+ * decoded session events. Inbound channel datagrams are parsed far enough to name the
+ * MCTAK kind and decode PLIs; the transfer engine and CoT injection layer above this.
  */
 public class MeshCoreDropDownReceiver extends DropDownReceiver implements
-        OnStateListener, CompanionTransport.Listener {
+        OnStateListener, CompanionClient.Listener {
 
     public static final String TAG = MeshCoreDropDownReceiver.class
             .getSimpleName();
 
     public static final String SHOW_PLUGIN = "com.atakmap.android.meshcore.SHOW_PLUGIN";
 
-    /** Keep the on-screen log bounded; this pane is a status view, not a capture tool. */
-    private static final int MAX_LOG_LINES = 40;
+    /** Status pane, not a capture tool -- keep the log bounded. */
+    private static final int MAX_LOG_LINES = 60;
 
     private final View templateView;
     private final Context pluginContext;
@@ -59,6 +73,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     private final BluetoothAdapter adapter;
     private BleScanner scanner;
     private BleCompanionTransport transport;
+    private CompanionClient client;
 
     private final List<String> logLines = new ArrayList<>();
     private final SimpleDateFormat stamp =
@@ -79,8 +94,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         scanButton = templateView.findViewById(R.id.scan);
         disconnectButton = templateView.findViewById(R.id.disconnect);
 
-        // ATAK's context, not the plugin context: the plugin context has no system services.
-        BluetoothManager bm = (BluetoothManager) mapView.getContext()
+        BluetoothManager bm = (BluetoothManager) atakContext
                 .getSystemService(Context.BLUETOOTH_SERVICE);
         adapter = (bm != null) ? bm.getAdapter() : BluetoothAdapter.getDefaultAdapter();
 
@@ -94,7 +108,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         disconnectButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                closeTransport("user disconnected");
+                closeSession("user disconnected");
             }
         });
 
@@ -143,7 +157,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
                     @Override
                     public void run() {
                         scanButton.setEnabled(true);
-                        if (transport == null || !transport.isConnected())
+                        if (client == null || !client.isReady())
                             setStatus("Scan finished");
                         append("scan finished");
                     }
@@ -192,25 +206,44 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         deviceList.addView(row);
     }
 
-    /* ----------------------------- connection ----------------------------- */
+    /* ----------------------------- session ----------------------------- */
 
     private void connectTo(BluetoothDevice device, String name) {
         if (scanner != null)
             scanner.stopScan();
-        closeTransport(null);
+        closeSession(null);
 
         setStatus("Connecting to " + describe(device, name) + "…");
         append("connecting to " + describe(device, name));
 
         transport = new BleCompanionTransport(atakContext, device);
-        transport.setListener(this);
-        transport.connect();
+        client = new CompanionClient(transport, "ATAK-MeshCore", new CompanionLogger() {
+            @Override
+            public void debug(String msg) {
+                Log.d(TAG, msg);
+            }
+
+            @Override
+            public void warn(String msg) {
+                Log.w(TAG, msg);
+            }
+        });
+        client.setListener(this);
+        client.connect();
     }
 
-    private void closeTransport(String reason) {
+    private void closeSession(String reason) {
+        if (client != null) {
+            try {
+                client.disconnect();
+                client.shutdown();
+            } catch (Exception e) {
+                Log.w(TAG, "error shutting down client", e);
+            }
+            client = null;
+        }
         if (transport != null) {
             try {
-                transport.disconnect();
                 transport.shutdown();
             } catch (Exception e) {
                 Log.w(TAG, "error shutting down transport", e);
@@ -224,28 +257,115 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         disconnectButton.setEnabled(false);
     }
 
-    /* ------------------ CompanionTransport.Listener ------------------ */
+    /* -------------------- CompanionClient.Listener -------------------- */
 
     @Override
-    public void onConnected() {
+    public void onReady(final SelfInfo self, final DeviceInfo device) {
         post(new Runnable() {
             @Override
             public void run() {
-                setStatus("Connected"
-                        + (transport != null ? " — " + transport.describe() : ""));
-                append("connected");
+                String fw = (device != null) ? device.fwVersion : "?";
+                String mfr = (device != null) ? device.manufacturer : "?";
+                setStatus("Session ready — fw " + fw);
+                append("ready: " + mfr + " fw " + fw
+                        + (device != null ? " (v" + device.fwVerCode + ")" : ""));
+                if (self != null && self.pubKey != null && self.pubKey.length >= 4) {
+                    append("self key " + Wire.toHex(
+                            new byte[] { self.pubKey[0], self.pubKey[1],
+                                    self.pubKey[2], self.pubKey[3] }));
+                }
                 disconnectButton.setEnabled(true);
                 scanButton.setEnabled(true);
+                if (client != null)
+                    client.requestContacts(null);
+            }
+        });
+    }
+
+    /** The MCTAK CoT path: parse the header so we can name what arrived. */
+    @Override
+    public void onChannelData(final ChannelDataRecv data) {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                if (data == null || data.data == null) {
+                    append("channel data: empty");
+                    return;
+                }
+                String snr = String.format(Locale.US, "%.1f dB", data.snrDb());
+                try {
+                    Header h = Header.parse(data.data);
+                    String line = "rx " + kindName(h.kind) + " from "
+                            + String.format(Locale.US, "%08X", h.sender)
+                            + " seq " + h.seq + "  " + snr;
+                    if (h.kind == Mctak.KIND_PLI
+                            && data.data.length >= Mctak.HDR_LEN + Pli.BODY_LEN) {
+                        Pli p = Pli.decodeBody(Wire.slice(data.data, Mctak.HDR_LEN,
+                                Pli.BODY_LEN));
+                        line += "\n            " + String.format(Locale.US,
+                                "%.5f, %.5f", p.lat7 / 1e7, p.lon7 / 1e7);
+                        if (p.alt != Pli.ALT_UNKNOWN)
+                            line += "  " + (p.alt - 1000) + " m";
+                        if (p.battery != Pli.BATTERY_UNKNOWN)
+                            line += "  batt " + p.battery + "%";
+                    }
+                    append(line);
+                } catch (Exception e) {
+                    append("rx " + data.data.length + "B (not MCTAK) " + snr);
+                }
             }
         });
     }
 
     @Override
-    public void onFrameReceived(final byte[] frame) {
+    public void onChannelText(final ChannelMsgRecvV3 msg) {
         post(new Runnable() {
             @Override
             public void run() {
-                append("rx " + frame.length + "B  " + hexPreview(frame));
+                append("channel text received");
+            }
+        });
+    }
+
+    @Override
+    public void onDirectText(final ContactMsgRecvV3 msg) {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                append("direct text received");
+            }
+        });
+    }
+
+    @Override
+    public void onContact(final ContactFrame contact) {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                append("contact: " + safeContactName(contact));
+            }
+        });
+    }
+
+    @Override
+    public void onSendConfirmed(final SendConfirmedPush confirmed) {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                append("send confirmed");
+            }
+        });
+    }
+
+    @Override
+    public void onIncompatibleFirmware(final int fwVerCode) {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                setStatus("Incompatible firmware (v" + fwVerCode + ")");
+                append("firmware v" + fwVerCode + " is below the required v"
+                        + CompanionClient.APP_TARGET_VER + "; disconnecting");
+                disconnectButton.setEnabled(false);
             }
         });
     }
@@ -264,6 +384,41 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
 
     /* -------------------------------- util -------------------------------- */
 
+    private static String kindName(int kind) {
+        switch (kind) {
+            case Mctak.KIND_PLI:
+                return "PLI";
+            case Mctak.KIND_GEOCHAT:
+                return "CHAT";
+            case Mctak.KIND_RECEIPT:
+                return "RECEIPT";
+            case Mctak.KIND_FRAG:
+                return "FRAG";
+            case Mctak.KIND_XFER_STATUS:
+                return "XFER";
+            case Mctak.KIND_IDENT:
+                return "IDENT";
+            case Mctak.KIND_WHO:
+                return "WHO";
+            default:
+                return "kind " + kind;
+        }
+    }
+
+    private static String safeContactName(ContactFrame c) {
+        if (c == null)
+            return "?";
+        try {
+            java.lang.reflect.Field f = c.getClass().getField("name");
+            Object v = f.get(c);
+            if (v != null)
+                return String.valueOf(v);
+        } catch (Exception ignored) {
+            // field name differs across firmware revisions; fall through
+        }
+        return c.toString();
+    }
+
     private static String describe(BluetoothDevice device, String name) {
         try {
             if (name != null && !name.isEmpty())
@@ -275,16 +430,6 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
             // BLUETOOTH_CONNECT not granted; fall through to the address.
         }
         return device.getAddress();
-    }
-
-    private static String hexPreview(byte[] b) {
-        int n = Math.min(b.length, 12);
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < n; i++)
-            sb.append(String.format(Locale.US, "%02X ", b[i]));
-        if (b.length > n)
-            sb.append("…");
-        return sb.toString().trim();
     }
 
     private void post(Runnable r) {
@@ -309,7 +454,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     /* ------------------------- DropDownReceiver ------------------------- */
 
     public void disposeImpl() {
-        closeTransport(null);
+        closeSession(null);
         if (scanner != null)
             scanner.stopScan();
     }
