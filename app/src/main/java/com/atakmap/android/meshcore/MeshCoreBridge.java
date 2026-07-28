@@ -98,6 +98,9 @@ public final class MeshCoreBridge implements EngineListener {
     /** Last position per sender, so a chat event carries a location ATAK can anchor to. */
     private final Map<Integer, CotPoint> lastPoints = new ConcurrentHashMap<>();
 
+    /** Carries chat typed in ATAK back out over the mesh. Armed once a session is up. */
+    private final ChatRelay chatRelay;
+
     public MeshCoreBridge(final CompanionClient client, Events events) {
         this.events = events;
 
@@ -137,6 +140,11 @@ public final class MeshCoreBridge implements EngineListener {
                 new TokenBucketGovernor(), new LruDedupTables(),
                 new CotOutboundClassifier(), new FountainTransferEngine(),
                 CHANNEL_PRIVATE, new Random().nextInt(0xFFFF));
+
+        // Arm only with a live bridge: relaying chat with no radio attached would
+        // silently swallow the operator's replies.
+        this.chatRelay = new ChatRelay(this, events);
+        this.chatRelay.register();
     }
 
     /* --------------------------- session plumbing --------------------------- */
@@ -154,6 +162,22 @@ public final class MeshCoreBridge implements EngineListener {
         engine.setChannel(channelIdx);
     }
 
+    /**
+     * Put a chat message on the mesh. Called by {@link ChatRelay} when the operator
+     * types a reply in ATAK, so a conversation started by an inbound mesh message can
+     * actually be answered.
+     */
+    public boolean sendChat(GeoChat chat) {
+        try {
+            engine.sendChat(chat, null);
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "sendChat failed", e);
+            emit("chat send failed: " + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
     /** Send our own position out over the mesh. */
     public boolean sendPli(Pli pli) {
         try {
@@ -167,6 +191,8 @@ public final class MeshCoreBridge implements EngineListener {
     }
 
     public void shutdown() {
+        if (chatRelay != null)
+            chatRelay.unregister();
         try {
             engine.shutdown();
         } catch (Exception e) {
