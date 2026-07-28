@@ -1,35 +1,34 @@
 #!/usr/bin/env python3
-"""Emit an MCTAK PLI from a MeshCore radio, for testing the ATAK plugin's
+"""Emit an MCTAK PLI from a MeshCore radio, to exercise the ATAK plugin's
 inbound path (mesh -> engine -> CoT -> map marker).
 
-WHY THIS EXISTS IN THIS FORM
-----------------------------
-The first version of this script reported success for every send while nothing
-was ever transmitted. Two reasons, both fixed here:
+🛑 MCTAK IS MIXED-ENDIAN. Getting this wrong is silent: the packet arrives and
+decodes, but every multi-byte field is garbage (a seq of 11 shows as 2816, and
+a Texas position lands in the South Pacific). Verified against Wire.java:
 
-  1. meshcore_py's send(data) with no expected_events returns an optimistic
-     OK that does not reflect the firmware's reply. Every "OK" was fictional.
-     We now wait for an explicit OK/ERROR and fail loudly on ERROR.
-
-  2. CMD_SEND_CHANNEL_DATA (62) is a v8+ companion-protocol command. Older
-     firmware answers ERR_CODE_UNSUPPORTED_CMD. The plugin's CompanionClient
-     already refuses radios below APP_TARGET_VER=8; this script had no such
-     check, so it happily talked to a radio that could not do the job.
-     We now check the protocol version before transmitting.
-
-Wire formats are taken from the firmware and plugin source, not inferred:
+  putSender()  -> BIG endian    -- 4 raw public-key bytes, not a number
+  putU16/U32/I32 -> LITTLE endian -- every other multi-byte field
 
   MCTAK header (10 B, Header.encode):
-    'T' 'K' verFlags kind sender:u32 seq:u16          -- big endian
+    [0]='T' [1]='K' [2]=verFlags [3]=kind
+    [4..7]=sender  BIG endian
+    [8..9]=seq     LITTLE endian
 
-  PLI body (18 B, Pli.decodeBody):
+  PLI body (18 B, Pli.decodeBody) -- all LITTLE endian:
     ts:u32 lat:i32(deg*1e7) lon:i32 alt:u16(HAE+1000)
     course:u8(deg/2) speed:u8(m/s*2) battery:u8 teamRole:u8
 
   CMD_SEND_CHANNEL_DATA (MyMesh.cpp:1137):
-    62 channel_idx path_len data_type:u16 payload
-    NOTE: the firmware parses data_type LITTLE endian. 0xFFFF (DEV) is
-    byte-symmetric so it does not matter here, but it will for other types.
+    [0]=62 [1]=channel_idx [2]=path_len [3..4]=data_type u16 LITTLE endian
+
+Two other traps this script guards against:
+
+  * meshcore_py's send(data) without expected_events returns an optimistic OK
+    that does NOT reflect the firmware reply, so a rejected send looks like a
+    success. We wait on OK/ERROR and exit non-zero on ERROR.
+  * CMD_SEND_CHANNEL_DATA (62) is v8+. Firmware below that answers
+    ERR_CODE_UNSUPPORTED_CMD -- which is exactly what GRIDBASE-BASE did on
+    fw v1.14.1 until it was reflashed to v1.16.0.
 """
 import argparse
 import asyncio
@@ -37,7 +36,7 @@ import struct
 import sys
 import time
 
-MIN_PROTOCOL_VER = 8          # CMD_SEND_CHANNEL_DATA is v8+
+MIN_PROTOCOL_VER = 8
 CMD_SEND_CHANNEL_DATA = 62
 DATA_TYPE_DEV = 0xFFFF
 PATH_FLOOD = 0xFF
@@ -49,8 +48,9 @@ TEAM_UNKNOWN = ROLE_UNKNOWN = 15
 
 
 def pli_body(ts, lat, lon, alt_m=None, battery=None):
+    """18-byte PLI body -- little endian throughout."""
     return struct.pack(
-        ">IiiHBBBB",
+        "<IiiHBBBB",
         ts & 0xFFFFFFFF,
         int(round(lat * 1e7)),
         int(round(lon * 1e7)),
@@ -62,13 +62,19 @@ def pli_body(ts, lat, lon, alt_m=None, battery=None):
     )
 
 
+def mctak_header(kind, sender, seq):
+    """10-byte header: sender big endian, seq little endian."""
+    return (struct.pack("<BBBB", 0x54, 0x4B, 0x00, kind)
+            + struct.pack(">I", sender & 0xFFFFFFFF)
+            + struct.pack("<H", seq & 0xFFFF))
+
+
 def build_frame(channel, lat, lon, alt, sender, seq, battery):
-    header = struct.pack(">BBBBIH", 0x54, 0x4B, 0x00, KIND_PLI,
-                         sender & 0xFFFFFFFF, seq & 0xFFFF)
-    datagram = header + pli_body(int(time.time()), lat, lon, alt, battery)
+    datagram = mctak_header(KIND_PLI, sender, seq) + pli_body(
+        int(time.time()), lat, lon, alt, battery)
     if len(datagram) > 167:
         raise ValueError("datagram %d B > 167" % len(datagram))
-    return struct.pack(">BBBH", CMD_SEND_CHANNEL_DATA, channel,
+    return struct.pack("<BBBH", CMD_SEND_CHANNEL_DATA, channel,
                        PATH_FLOOD, DATA_TYPE_DEV) + datagram
 
 
@@ -84,8 +90,7 @@ async def main():
     ap.add_argument("--sender", default="0xBEEF0001")
     ap.add_argument("--seq", type=int, default=1)
     ap.add_argument("--battery", type=int, default=77)
-    ap.add_argument("--force", action="store_true",
-                    help="transmit even if the firmware looks too old")
+    ap.add_argument("--force", action="store_true")
     a = ap.parse_args()
 
     from meshcore import MeshCore
@@ -96,36 +101,30 @@ async def main():
         info = await mc.commands.send_appstart()
         p = getattr(info, "payload", None) or {}
         print("node   : %s" % p.get("name"))
-        print("radio  : %s MHz  sf%s  bw%s  cr%s" % (
+        print("radio  : %s MHz sf%s bw%s cr%s" % (
             p.get("radio_freq"), p.get("radio_sf"),
             p.get("radio_bw"), p.get("radio_cr")))
 
         ver = p.get("fw_ver_code") or p.get("ver")
-        if ver is not None:
-            print("proto  : v%s" % ver)
-            if int(ver) < MIN_PROTOCOL_VER and not a.force:
-                sys.exit("firmware protocol v%s < v%d required for "
-                         "CMD_SEND_CHANNEL_DATA; update the radio (--force to try anyway)"
-                         % (ver, MIN_PROTOCOL_VER))
-        else:
-            print("proto  : unknown (appstart did not report a version)")
+        if ver is not None and int(ver) < MIN_PROTOCOL_VER and not a.force:
+            sys.exit("protocol v%s < v%d required for CMD_SEND_CHANNEL_DATA"
+                     % (ver, MIN_PROTOCOL_VER))
 
         frame = build_frame(a.channel, a.lat, a.lon, a.alt,
                             int(a.sender, 16), a.seq, a.battery)
         print("slot   : %d" % a.channel)
-        print("pos    : %.5f, %.5f  alt %.0f m" % (a.lat, a.lon, a.alt))
+        print("pos    : %.5f, %.5f  alt %.0f m  batt %d%%"
+              % (a.lat, a.lon, a.alt, a.battery))
+        print("sender : %08X  seq %d" % (int(a.sender, 16), a.seq))
         print("frame  : %s" % frame.hex())
 
-        # Wait for the firmware's actual answer. Without expected_events this
-        # returns an optimistic OK and silently hides ERR_CODE_UNSUPPORTED_CMD.
         ev = await mc.commands.send(frame, [EventType.OK, EventType.ERROR],
                                     timeout=10)
         etype = getattr(ev, "type", None)
         payload = getattr(ev, "payload", None)
         print("reply  : %s %s" % (etype, payload if payload else ""))
-
         if etype == EventType.ERROR:
-            sys.exit("TRANSMIT REJECTED by firmware: %s" % payload)
+            sys.exit("TRANSMIT REJECTED: %s" % payload)
         print("sent.")
     finally:
         await mc.disconnect()
