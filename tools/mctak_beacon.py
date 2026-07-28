@@ -42,6 +42,8 @@ DATA_TYPE_DEV = 0xFFFF
 PATH_FLOOD = 0xFF
 KIND_PLI = 0x01
 KIND_IDENT = 0x06
+KIND_GEOCHAT = 0x02
+SCOPE_BROADCAST = 0
 
 # Ident.CAP_* -- claim only what a beacon actually does.
 CAP_ENC = 1 << 3
@@ -93,6 +95,24 @@ def build_ident_frame(channel, sender, seq, callsign, atak_uid):
                        PATH_FLOOD, DATA_TYPE_DEV) + datagram
 
 
+def geochat_body(ts, msg_id, text):
+    """GEOCHAT broadcast body -- little endian, u8-length-prefixed text."""
+    tb = text.encode("utf-8")
+    if len(tb) > 255:
+        raise ValueError("text %d B > u8 length prefix" % len(tb))
+    return (struct.pack("<IiB", ts & 0xFFFFFFFF, msg_id, SCOPE_BROADCAST)
+            + bytes([len(tb)]) + tb)
+
+
+def build_chat_frame(channel, sender, seq, msg_id, text):
+    datagram = mctak_header(KIND_GEOCHAT, sender, seq) + geochat_body(
+        int(time.time()), msg_id, text)
+    if len(datagram) > 167:
+        raise ValueError("chat datagram %d B > 167" % len(datagram))
+    return struct.pack("<BBBH", CMD_SEND_CHANNEL_DATA, channel,
+                       PATH_FLOOD, DATA_TYPE_DEV) + datagram
+
+
 def build_frame(channel, lat, lon, alt, sender, seq, battery):
     datagram = mctak_header(KIND_PLI, sender, seq) + pli_body(
         int(time.time()), lat, lon, alt, battery)
@@ -120,6 +140,10 @@ async def main():
                     help="ATAK uid announced in the IDENT; defaults to meshcore-<sender>")
     ap.add_argument("--no-ident", action="store_true",
                     help="skip the IDENT (engine will count RX_PLI_UNESTABLISHED and drop the PLI)")
+    ap.add_argument("--message",
+                    help="also send a GEOCHAT broadcast with this text")
+    ap.add_argument("--no-pli", action="store_true",
+                    help="skip the position report (message only)")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args()
 
@@ -164,14 +188,27 @@ async def main():
         print("sender : %08X  seq %d" % (sender_id, a.seq + 1))
         print("frame  : %s" % frame.hex())
 
-        ev = await mc.commands.send(frame, [EventType.OK, EventType.ERROR],
-                                    timeout=10)
-        etype = getattr(ev, "type", None)
-        payload = getattr(ev, "payload", None)
-        print("reply  : %s %s" % (etype, payload if payload else ""))
-        if etype == EventType.ERROR:
-            sys.exit("TRANSMIT REJECTED: %s" % payload)
-        print("sent.")
+        if not a.no_pli:
+            ev = await mc.commands.send(frame, [EventType.OK, EventType.ERROR],
+                                        timeout=10)
+            etype = getattr(ev, "type", None)
+            payload = getattr(ev, "payload", None)
+            print("reply  : %s %s" % (etype, payload if payload else ""))
+            if etype == EventType.ERROR:
+                sys.exit("PLI REJECTED: %s" % payload)
+            print("pli    : sent.")
+
+        if a.message:
+            await asyncio.sleep(3)
+            msg_id = int(time.time()) & 0x7FFFFFFF or 1
+            chat = build_chat_frame(a.channel, sender_id, a.seq + 2,
+                                    msg_id, a.message)
+            print("chat   : %r (msgId %08X)" % (a.message, msg_id))
+            cev = await mc.commands.send(chat, [EventType.OK, EventType.ERROR],
+                                         timeout=10)
+            if getattr(cev, "type", None) == EventType.ERROR:
+                sys.exit("CHAT REJECTED: %s" % getattr(cev, "payload", None))
+            print("chat   : sent.")
     finally:
         await mc.disconnect()
 
