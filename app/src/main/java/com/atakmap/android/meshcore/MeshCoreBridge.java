@@ -516,6 +516,8 @@ public final class MeshCoreBridge implements EngineListener {
             event.setDetail(detail);
 
             CotMapComponent.getInternalDispatcher().dispatch(event);
+            // After dispatch, so the marker exists for the contact to associate with.
+            MeshContacts.register(uid, callsign);
             emit(String.format(Locale.US, "PLI %08X -> map  %.5f, %.5f", sender, lat, lon));
         } catch (Exception e) {
             Log.e(TAG, "failed to dispatch CoT for " + uid, e);
@@ -685,6 +687,7 @@ public final class MeshCoreBridge implements EngineListener {
             String replacedUid) {
         if (ident != null && ident.callsign != null && !ident.callsign.isEmpty())
             callsigns.put(sender, ident.callsign);
+        MeshContacts.register(meshUid(sender), callsignFor(sender));
         emit("ident " + callsignFor(sender)
                 + (resolvedUid != null ? " uid " + resolvedUid : ""));
     }
