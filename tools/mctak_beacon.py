@@ -44,6 +44,7 @@ KIND_PLI = 0x01
 KIND_IDENT = 0x06
 KIND_GEOCHAT = 0x02
 SCOPE_BROADCAST = 0
+SCOPE_DIRECT = 1
 
 # Ident.CAP_* -- claim only what a beacon actually does.
 CAP_ENC = 1 << 3
@@ -95,18 +96,28 @@ def build_ident_frame(channel, sender, seq, callsign, atak_uid):
                        PATH_FLOOD, DATA_TYPE_DEV) + datagram
 
 
-def geochat_body(ts, msg_id, text):
-    """GEOCHAT broadcast body -- little endian, u8-length-prefixed text."""
+def geochat_body(ts, msg_id, text, dest=None):
+    """GEOCHAT body -- little endian, u8-length-prefixed text.
+
+    With dest set this is scope 1 (direct), which is the ONLY scope the receiver
+    acknowledges: a broadcast has no defined recipient, so "delivered" would be
+    meaningless. dest is a sender id, so it is BIG endian like every other sender
+    field -- getting that wrong addresses the message to a stranger and the ack
+    never comes back.
+    """
     tb = text.encode("utf-8")
     if len(tb) > 255:
         raise ValueError("text %d B > u8 length prefix" % len(tb))
-    return (struct.pack("<IiB", ts & 0xFFFFFFFF, msg_id, SCOPE_BROADCAST)
-            + bytes([len(tb)]) + tb)
+    scope = SCOPE_BROADCAST if dest is None else SCOPE_DIRECT
+    body = struct.pack("<IiB", ts & 0xFFFFFFFF, msg_id, scope)
+    if dest is not None:
+        body += struct.pack(">I", dest & 0xFFFFFFFF)
+    return body + bytes([len(tb)]) + tb
 
 
-def build_chat_frame(channel, sender, seq, msg_id, text):
+def build_chat_frame(channel, sender, seq, msg_id, text, dest=None):
     datagram = mctak_header(KIND_GEOCHAT, sender, seq) + geochat_body(
-        int(time.time()), msg_id, text)
+        int(time.time()), msg_id, text, dest)
     if len(datagram) > 167:
         raise ValueError("chat datagram %d B > 167" % len(datagram))
     return struct.pack("<BBBH", CMD_SEND_CHANNEL_DATA, channel,
@@ -179,6 +190,13 @@ async def main():
                     help="skip the IDENT (engine will count RX_PLI_UNESTABLISHED and drop the PLI)")
     ap.add_argument("--message",
                     help="also send a GEOCHAT broadcast with this text")
+    ap.add_argument("--direct", metavar="HEX",
+                    help="address the message to this sender id (e.g. 0x7825567D) -- "
+                         "scope 1, the only scope that gets a delivered receipt")
+    ap.add_argument("--listen-after", type=int, default=0, metavar="SECS",
+                    help="keep the session open afterwards and decode inbound traffic; "
+                         "the way to see the receipt come back without racing the "
+                         "advertising window on a reconnect")
     ap.add_argument("--no-pli", action="store_true",
                     help="skip the position report (message only)")
     ap.add_argument("--force", action="store_true")
@@ -244,14 +262,58 @@ async def main():
         if a.message:
             await asyncio.sleep(3)
             msg_id = int(time.time()) & 0x7FFFFFFF or 1
+            dest = int(a.direct, 16) if a.direct else None
             chat = build_chat_frame(a.channel, sender_id, a.seq + 2,
-                                    msg_id, a.message)
+                                    msg_id, a.message, dest)
+            if dest is not None:
+                print("chat   : direct to %08X" % dest)
             print("chat   : %r (msgId %08X)" % (a.message, msg_id))
             cev = await mc.commands.send(chat, [EventType.OK, EventType.ERROR],
                                          timeout=10)
             if getattr(cev, "type", None) == EventType.ERROR:
                 sys.exit("CHAT REJECTED: %s" % getattr(cev, "payload", None))
             print("chat   : sent.")
+
+        if a.listen_after > 0:
+            # MeshCore queues inbound traffic and hands it over only when asked;
+            # without this the radio looks silent no matter what arrived.
+            await mc.start_auto_message_fetching()
+            print("listen : %ds for a reply/receipt..." % a.listen_after)
+            sys.stdout.flush()
+            end = time.time() + a.listen_after
+            seen = 0
+            while time.time() < end:
+                try:
+                    ev = await mc.dispatcher.wait_for_event(
+                        EventType.CHANNEL_DATA_RECV,
+                        timeout=max(1, end - time.time()))
+                except Exception:
+                    break
+                if ev is None:
+                    continue
+                raw = (getattr(ev, "payload", None) or {}).get("data")
+                if not raw:
+                    continue
+                if isinstance(raw, str):
+                    try:
+                        raw = bytes.fromhex(raw)
+                    except ValueError:
+                        continue
+                seen += 1
+                if len(raw) >= 10 and raw[0] == 0x54 and raw[1] == 0x4B:
+                    kind = raw[3]
+                    frm = struct.unpack(">I", raw[4:8])[0]
+                    name = {1: "PLI", 2: "GEOCHAT", 3: "RECEIPT",
+                            6: "IDENT", 7: "WHO"}.get(kind, "kind %d" % kind)
+                    extra = ""
+                    if kind == 3 and len(raw) >= 19:
+                        rtype, orig, mid = struct.unpack("<BiI", raw[10:19])
+                        extra = "  rtype=%d orig=%08X msg=%08X" % (rtype, orig, mid)
+                    print("  rx %-8s from %08X%s" % (name, frm, extra))
+                else:
+                    print("  rx %d B (not MCTAK)" % len(raw))
+                sys.stdout.flush()
+            print("listen : done, %d datagram(s)" % seen)
     finally:
         await mc.disconnect()
 
