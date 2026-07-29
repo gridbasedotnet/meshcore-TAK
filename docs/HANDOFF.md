@@ -41,6 +41,12 @@ Verified means observed on the device or the radio, not inferred from code.
 | Delivery receipt end to end, incl. the tick | RECEIPT sent from the base radio; phone logged `delivered — MAESTRO got msg 14a54dad` and **ATAK drew the circled-check on the message row** |
 | Plugin runs with the pane CLOSED | after the `uiHandler` fix: inbound chat and receipts processed in real time with the drop-down shut (previously frozen — see traps) |
 | Supervision-timeout drop schedules a retry | radio power-off → `session down: GATT disconnected, status=8` → `link lost — retrying in 5s` → reattached |
+| **RETAIL 5.8 — plugin loads and runs** | 2026-07-29, ATAK-CIV 5.8.0.0 (31ad553) + TAK-signed `5d833dc`: `Loaded plugin … extension count: 2`, `MeshCoreMapComponent: registering the plugin filter`, Package Mgmt `✅ Loaded/Current` |
+| **RETAIL — BLE session + channel provisioning** | `Session ready — fw v1.16.0-07a3ca9`; pane lists `channel 1: GRIDBASE OPS key-fp 9da9f79e988e` |
+| **RETAIL — outbound chat over real RF** | ATAK `All Chat Rooms` → `mesh tx broadcast …: twoway1` → decoded on a *separate* radio/host: `rx GEOCHAT from 2730782D seq 29927 'twoway1'` |
+| **RETAIL — inbound direct chat over real RF** | `rx IDENT from BEEF0002 seq 1 12.3 dB` → `rx CHAT … 12.5 dB` → `chat MOBILE-FE [MOBILE-FE]: inbound1` — direct scope, 1:1 conversation, NOT All Chat Rooms |
+| **RETAIL — auto-reattach after app restart** | force-stopped and relaunched ATAK; plugin reconnected to its last radio unaided |
+| **Live mesh RX** | 5× `channel text received` from other DFW nodes over ~35 min |
 
 ## What is NOT verified
 
@@ -48,6 +54,32 @@ Verified means observed on the device or the radio, not inferred from code.
   repeaters, no second operator, no distance. (A true walk-out-of-range drop is also still
   untested — the supervision-timeout path was exercised by powering the radio off, which
   is the same GATT path but not the same RF behaviour.)
+- **The delivery receipt on retail.** The 2026-07-29 direct-scoped inbound message reached
+  ATAK correctly, but the far end saw `listen : done, 0 datagram(s)` in 45 s and no receipt
+  line appeared in the pane log. Verified on the 5.5 dev host, NOT re-verified on retail.
+- **Position/PLI on retail.** The phone had no GNSS fix indoors (`Position ●` red,
+  `auto position off`), so `isUsableFix` correctly suppressed beaconing and the position
+  path was never exercised on the retail stack.
+
+## Range: a real one-way asymmetry, measured 2026-07-29
+
+From an indoor work site ~10 km from the house, with HT-2 (1 W handheld, indoors):
+
+- **RX works.** The plugin logged 5 `channel text received` from other DFW nodes over
+  ~35 minutes, and mapped `NAS JRB 1W Repeater`, `GRIDBASE RPT WEST` and four others.
+- **TX did not reach home.** Two independent transmissions — an operator-triggered advert
+  and a `send_chan_msg` on ch0 Public, the latter returning `EventType.OK` from the radio —
+  produced nothing at `GRIDBASE-BASE`, which was demonstrably hearing other DFW nodes at
+  the same time (`rx ch0 FlipperNode`, `rx ch0 NeuralMeshTX_v3`, `rx ch0 Dhovin`).
+
+So the mesh is asymmetric from inside a building: you hear the repeaters, they do not hear
+you. Plan field tests accordingly — get outdoors or elevate before concluding a plugin fault.
+
+⚠️ **Do not diagnose mesh RX with an ad-hoc meshcore-py listener.** Subscribing to
+`CHANNEL_MSG_RECV`/`ADVERTISEMENT` and sleeping produced **0 events in 150 s** on a radio
+that the plugin's own engine showed was receiving continuously. The engine drains properly;
+a hand-rolled subscriber does not. That false negative nearly became a "we are RF-isolated"
+conclusion in the field notes.
 
 ---
 
