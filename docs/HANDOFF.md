@@ -134,6 +134,22 @@ What remains before a customer can install it:
    host) on the Ulefone plus the signed APK from `dist/`, and rerun the chat-loop check.
    First run on a customer-identical stack.
 
+   **⚠️ Next session is OFF the home network (at work, 2026-07-29).** Staged for that:
+   - Signed APK + proguard mapping: GitHub release `signed-cab89db` on this repo, and
+     (if the push landed) on the Ulefone at `/sdcard/Download/`.
+   - Still needed: **retail ATAK-CIV 5.5 APK from tak.gov** (operator login). Download it
+     onto the phone or laptop before/at work; without it the smoke test cannot start.
+   - Install order on the Ulefone: uninstall the SDK dev host (`com.atakmap.app.civ` —
+     signature differs from retail, and ATAK data wipes again), install retail, first-run
+     wizard, install the signed plugin APK, load via Settings → TAK Package Mgmt.
+   - Far-end radio: maestro's base radio is at home. At work, use **GRIDBASE-MOBILE**
+     (vehicle) as the peer via the standalone MeshCore app, or settle for verifying
+     plugin-loads + session + live DFW-mesh RX if in coverage. The full
+     direct-reply/receipt loop can be re-proven on the home bench later — the retail
+     test's core question is only "does retail load and run the signed build."
+   - The desktop (only build machine, only clone with `sdk-5.5/` + `dist/`) stays home:
+     GitHub is the only bridge. Push anything needed BEFORE leaving.
+
 **Distribution is already designed and is not our problem to solve.** Per
 `~/Downloads/README-auth.md`: identity is Supabase, `takhub_members.plugin_entitled` is the
 licence flag, and `GET https://www.gridbase.net/api/community-download?slug=<slug>` with a

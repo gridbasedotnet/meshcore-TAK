@@ -5,10 +5,12 @@ An [ATAK](https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV) plugin
 for off-grid position reporting (PLI) and messaging, in the same spirit as the existing
 Meshtastic ATAK integration.
 
-> **Status: working on a developer build of ATAK; not yet shippable.** Position and chat move
-> both ways over LoRa, verified on hardware. It targets ATAK **4.6.0** and loads only on an SDK
-> developer build — retail ATAK needs the 5.x port and tak.gov signing first.
-> **Read `docs/HANDOFF.md` before picking this up.**
+> **Status: signed for retail (2026-07-28).** Position and chat move both ways over LoRa,
+> verified on hardware — including delivery receipts through to ATAK's tick. Targets ATAK
+> **5.5.1**, and the tak.gov Third Party Pipeline has built and **signed** the CIV release
+> (signer: TAK Product Center Untrusted Plugin Release; APK in gitignored `dist/`).
+> Remaining before release: retail-ATAK smoke test, entitlement/distribution wiring, and an
+> off-the-bench field test. **Read `docs/HANDOFF.md` before picking this up.**
 
 ## Why
 
@@ -21,8 +23,8 @@ This project fills that gap and will be released publicly.
 ATAK core ──(plugin API / CotService)── meshcore-TAK plugin ──(BLE / USB serial)── MeshCore companion radio
 ```
 
-- **TAK side:** standard ATAK plugin (lifecycle + MapComponent) built against a **4.x** ATAK-CIV
-  SDK baseline, consuming/producing Cursor-on-Target (CoT) events.
+- **TAK side:** standard ATAK plugin (`IPlugin` lifecycle + MapComponent) built against the
+  **5.5** ATAK-CIV SDK, consuming/producing Cursor-on-Target (CoT) events.
 - **Mesh side:** MeshCore *companion protocol* client over **BLE** (USB serial later), implemented
   in the plugin — MeshCore's Android app does not expose an IPC surface the way the Meshtastic app
   does, so the plugin talks to the radio directly.
@@ -35,7 +37,7 @@ ATAK core ──(plugin API / CotService)── meshcore-TAK plugin ──(BLE /
 ## Repository layout
 
 ```
-app/                 ATAK plugin module, ported from the official ATAK-CIV 4.6.0.5 template.
+app/                 ATAK plugin module (ATAK-CIV 5.5 IPlugin scaffolding; template-derived).
 upstream/            Gitignored working checkouts of the upstream repos.
 docs/
   architecture.md    Design doc — living document, includes open questions.
@@ -51,37 +53,31 @@ docs/
 
 ## Building
 
-The plugin module (`app/`) is ported from the official ATAK-CIV **4.6.0.5** plugin template and
-builds with the `atak-gradle-takdev` plugin in offline mode:
+The plugin targets ATAK-CIV **5.5.1** and builds with the `atak-gradle-takdev` plugin in
+offline mode (toolchain matches the 5.5 plugintemplate: Gradle 8.13, AGP 8.8.2, compileSdk 35):
 
-1. Download the ATAK-CIV 4.6.0.5 SDK zip from the
-   [ATAK-CIV releases page](https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV/releases/tag/4.6.0.5)
-   and unzip it into `sdk/` (gitignored) so `sdk/main.jar` and `sdk/atak-gradle-takdev.jar` exist.
+1. Download the ATAK-CIV 5.5 SDK zip from [tak.gov](https://tak.gov) (free account — 5.x SDKs
+   are not on public GitHub) and unzip it into `sdk-5.5/` (gitignored) so `sdk-5.5/main.jar`
+   and `sdk-5.5/atak-gradle-takdev.jar` exist. 🛑 Never commit the SDK.
 2. `cp local.properties.template local.properties` and fill in your Android SDK path and a
    signing keystore (instructions inside).
-3. `./gradlew assembleCivDebug`
+3. `./gradlew -PsdkPath=$PWD/sdk-5.5 -Ptakdev.plugin=$PWD/sdk-5.5/atak-gradle-takdev.jar assembleCivDebug`
 
-CI (Codemagic, `codemagic.yaml`) builds a **matrix** — one plugin APK per supported ATAK API
-line, currently `4.6.0` and `4.5.1` — by overriding
-`-PatakApiVersion=<maj.min.patch> -PsdkPath=<sdk dir> -Ptakdev.plugin=<takdev jar>` per axis.
-The same flags work locally against a second unzipped SDK.
+The build **defaults** (no `-P` flags) are deliberately correct for the tak.gov Third Party
+Pipeline, which runs `assembleCivRelease` with this tree's own wrapper and no arguments —
+see `docs/HANDOFF.md` for the full submission recipe. Codemagic's push trigger is disarmed
+(public CI cannot fetch the tak.gov SDK); re-arm by supplying it as a secure file.
 
 ## ATAK compatibility — read before installing
 
 | You have | Will it load this plugin? |
 |---|---|
-| **Retail ATAK-CIV** (Play Store / tak.gov release) | **Never.** Retail hosts only load plugins signed through the tak.gov plugin-signing program, regardless of version. |
-| **SDK developer build** (`atak.apk` inside the SDK zip) matching the plugin's API version | Yes — this is the development path. |
-| SDK developer build of a *different* API line | No — ATAK rejects the API-version mismatch. |
+| **Retail ATAK-CIV 5.5** (Play Store / tak.gov release) | **Yes — the tak.gov-signed release APK only** (the pipeline-signed build in `dist/`). Locally-built APKs are refused regardless of version. |
+| **SDK developer build** (`atak.apk` inside the 5.5 SDK zip) | Yes — debug or release, locally signed; this is the development path. |
+| Any ATAK on a different API line (incl. 4.x) | No — ATAK rejects the API-version mismatch. The last 4.6-targeted tree is commit `8c95e0d`. |
 
-Pairing rule: `…-4.6.0-civ-debug.apk` needs the 4.6.0.5 SDK's `atak.apk`;
-`…-4.5.1-civ-debug.apk` needs the 4.5.1.13 SDK's. Install the host first, launch it once,
-then install the plugin. The manual `sdk-hosts` CI workflow publishes the dev-host APKs.
-
-Note on 5.x: public GitHub SDK releases stop at 4.6.0.5 — all 5.x SDKs are distributed via
-[tak.gov](https://tak.gov) (free account). A 5.x matrix axis is planned once tak.gov
-artifactory credentials are available to CI (and will likely require a Gradle/AGP upgrade;
-the takdev "online mode" hooks for it already exist in `app/build.gradle`).
+Install the host first, launch it once, then install the plugin and load it via
+Settings → TAK Package Mgmt.
 
 For on-air testing you'll need a MeshCore companion device (e.g. Heltec V3, RAK4631, T-Deck).
 
