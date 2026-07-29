@@ -130,6 +130,51 @@ signature is what retail ATAK loads; the pipeline also returned the proguard map
 
 What remains before a customer can install it:
 
+0. 🛑 **RETAIL SMOKE TEST RUN 2026-07-29 — the signed 5.8 build INSTALLS BUT DOES NOT
+   LOAD.** On retail ATAK-CIV 5.8.0.0 (31ad553) on the Ulefone, the signed `e7ff7fb` APK
+   installed, showed in TAK Package Mgmt as "Not loaded / Current" with the **lit blue
+   trust shield**, and the load dialog said *"already installed and is compatible"*.
+   logcat then showed the two gates PASSING and the load failing anyway:
+
+   ```
+   api matches[...]; pluginApiVersion:com.atakmap.app@5.8.0.CIV
+   signature verified[com.atakmap.android.meshcore.plugin]
+   java.lang.ClassNotFoundException: Didn't find class
+     "com.atakmap.android.meshcore.plugin.MeshCoreLifecycle"
+   Loaded plugin: ..., with extension count: 0
+   ```
+
+   **Cause: release-build minification, not signing or versioning.** `app/proguard-gradle.txt`
+   was still the **4.6 template's**, whose System Section keeps the transapps classes
+   (`transapps.maps.plugin.tool.Tool`, `…lifecycle.Lifecycle`). The 5.x port deleted the
+   transapps layer, so nothing matched those rules, and `-repackageclasses atakplugin.MeshCore`
+   renamed every class into `atakplugin.MeshCore.a…` — including the one `assets/plugin.xml`
+   names by FQCN for ATAK's reflective lookup. **Debug builds don't minify, which is why
+   every hardware test to date passed and this only appeared on a release artifact.**
+
+   **Fix (commit `5d833dc`):** adopt the **5.8 plugintemplate's `proguard-gradle.txt`
+   verbatim**. Its System Section keeps what the 5.x loader resolves by name —
+   `-keep class * implements gov.tak.api.plugin.IPlugin`,
+   `-keep class * extends com.atak.plugins.impl.AbstractPluginTool`, plus the
+   `@DontObfuscate` rules — and it carries **no `-repackageclasses` line at all**. Same
+   principle as the toolchain pins: the pipeline passes no flags, so the defaults must be
+   the template's. Verified on a local `assembleCivRelease`: the dex now contains
+   `Lcom/atakmap/android/meshcore/plugin/MeshCoreLifecycle;` and `…/MeshCoreTool;`, and
+   zero `Latakplugin/` classes (was 189 renamed).
+
+   ⚠️ **The 5.5-signed build (`cab89db`) has this defect identically** — it was never
+   load-tested on a retail host. Neither signed artifact to date is loadable.
+
+   **Next: resubmit.** Zip for `5d833dc` is cut and staged at
+   `~/Downloads/meshcore-TAK-5d833dc.zip` (single root folder, verified). Upload to the
+   tak.gov Third Party Pipeline, then repeat the load test — it is a two-minute check now
+   that the phone is on a retail stack.
+
+   **Generally: a plugin that loads in debug proves nothing about the signed artifact.**
+   The load path only exercises minified names on a release build. Always verify the
+   `plugin.xml` `impl=` FQCN is present in the release dex before submitting:
+   `unzip -p <apk> classes.dex | strings | grep MeshCoreLifecycle`.
+
 1. **Retail smoke test.** Install RETAIL ATAK-CIV 5.5 (tak.gov download — not the SDK dev
    host) on the Ulefone plus the signed APK from `dist/`, and rerun the chat-loop check.
    First run on a customer-identical stack.
