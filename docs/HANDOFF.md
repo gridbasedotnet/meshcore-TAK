@@ -111,14 +111,28 @@ and an inbound receipt drawing ATAK's tick. **This drops 4.6:** the pre-port tre
 tag/history `8c95e0d` and Codemagic's auto-trigger is disarmed (public CI cannot download
 the tak.gov SDK — see `codemagic.yaml`).
 
+**tak.gov signing: DONE 2026-07-28.** Submission `cab89db` passed the Third Party
+Pipeline (`Success at 22:34→23:25`); the signed CIV release APK is in gitignored `dist/`
+(sha256 `5258656f…`), signer `CN=TAK Product Center ATAK Untrusted Plugin Release`. That
+signature is what retail ATAK loads; the pipeline also returned the proguard mapping
+(keep it — it deciphers customer crash logs) plus Fortify and dependency-check reports.
+
+**How to submit (hard-won, five failures' worth):**
+- `git archive --format=zip --prefix=meshcore-TAK/ -o <out>.zip HEAD` — the prefix is
+  MANDATORY (flat zips fail validation in 2 s) and the root folder names the APKs.
+- Their builder runs the tree's own `gradlew` with NO -P flags: the DEFAULTS must be
+  right (atakApiVersion 5.5.1, takdev 3.+), and the toolchain must match the 5.5
+  template — Gradle 8.13 / AGP 8.8.2 / compileSdk 35 (their image kills Gradle 8.7 with
+  a SAX metadata error) and `org.gradle.jvmargs=-Xmx4096m` (lintVital OOMs the default
+  heap). The requirements page still says takdev 2.+; it is stale — trust the template.
+- The signed APK arrives in the log bundle named `…-unsigned.apk`; the name lies —
+  check `apksigner verify --print-certs`.
+
 What remains before a customer can install it:
 
-1. **tak.gov signing.** Retail refuses locally-signed plugins regardless of version.
-   Submission is a **source zip** (not an APK) built from a clean tree; `git archive` is
-   the reliable way to produce one (`sdk/`+`sdk-5.5/` are untracked, so they stay out
-   automatically). A previous submission failed validation in 2 seconds and the reason was
-   never retrieved — **get the failure detail off the tak.gov build page next time**. The
-   account already exists (that prior submission), so no vetting wait.
+1. **Retail smoke test.** Install RETAIL ATAK-CIV 5.5 (tak.gov download — not the SDK dev
+   host) on the Ulefone plus the signed APK from `dist/`, and rerun the chat-loop check.
+   First run on a customer-identical stack.
 
 **Distribution is already designed and is not our problem to solve.** Per
 `~/Downloads/README-auth.md`: identity is Supabase, `takhub_members.plugin_entitled` is the
