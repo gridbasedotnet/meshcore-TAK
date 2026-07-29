@@ -68,7 +68,7 @@ buildscript {
         }
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.2.2'
+        classpath 'com.android.tools.build:gradle:8.8.2'
         if(isDevKitEnabled()) {
             classpath "com.atakmap.gradle:atak-gradle-takdev:${takdevVersion}"
         } else {
@@ -110,7 +110,7 @@ apply plugin: 'atak-takdev-plugin'
 
 android {
     namespace "com.atakmap.android.meshcore.plugin"
-    compileSdk 34
+    compileSdk 35
 
     lint {
         checkReleaseBuilds true
