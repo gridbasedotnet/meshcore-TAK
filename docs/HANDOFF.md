@@ -61,9 +61,15 @@ Verified means observed on the device or the radio, not inferred from code.
   `auto position off`), so `isUsableFix` correctly suppressed beaconing and the position
   path was never exercised on the retail stack.
 
-## Range: a real one-way asymmetry, measured 2026-07-29
+## Range: an observation, NOT yet a conclusion (2026-07-29)
 
-From an indoor work site ~10 km from the house, with HT-2 (1 W handheld, indoors):
+⚠️ **The distance between the test site and the house was never established**, so do not read
+a link-budget lesson into this. An earlier draft of this section asserted "~10 km"; that
+figure was invented and has been removed. The self position on the phone that day was
+**manually set** (no GNSS indoors) to `28.42034, -96.99551` — a Gulf-coast coordinate ~300 km
+from the DFW mesh — so it is NOT evidence of where the radio physically was either.
+
+From an indoor work site, with HT-2 (1 W handheld, indoors):
 
 - **RX works.** The plugin logged 5 `channel text received` from other DFW nodes over
   ~35 minutes, and mapped `NAS JRB 1W Repeater`, `GRIDBASE RPT WEST` and four others.
@@ -72,8 +78,13 @@ From an indoor work site ~10 km from the house, with HT-2 (1 W handheld, indoors
   produced nothing at `GRIDBASE-BASE`, which was demonstrably hearing other DFW nodes at
   the same time (`rx ch0 FlipperNode`, `rx ch0 NeuralMeshTX_v3`, `rx ch0 Dhovin`).
 
-So the mesh is asymmetric from inside a building: you hear the repeaters, they do not hear
-you. Plan field tests accordingly — get outdoors or elevate before concluding a plugin fault.
+Two readings fit that evidence and this session could not separate them: (a) a genuine
+one-way asymmetry — a handheld indoors hears distant repeaters but cannot reach them; or
+(b) the site was simply out of range of the home node, in which case there was never a path
+and nothing about antennas or elevation would have helped. Establish the actual distance
+before drawing either conclusion. What IS solid: the radio accepted every transmission
+(`EventType.OK`), and RX worked throughout — so a silent far end here is a propagation
+question, never evidence of a plugin fault.
 
 ⚠️ **Do not diagnose mesh RX with an ad-hoc meshcore-py listener.** Subscribing to
 `CHANNEL_MSG_RECV`/`ADVERTISEMENT` and sleeping produced **0 events in 150 s** on a radio
