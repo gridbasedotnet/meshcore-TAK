@@ -1,26 +1,17 @@
 
 package com.atakmap.android.meshcore.plugin;
 
-import com.atak.plugins.impl.AbstractPluginTool;
-import com.atakmap.android.ipc.AtakBroadcast;
-import com.atakmap.android.meshcore.MeshCoreDropDownReceiver;
-import com.atakmap.util.Disposable;
-
-import android.app.Activity;
 import android.content.Context;
-import android.content.Intent;
-import android.graphics.drawable.Drawable;
-import android.os.Bundle;
-import android.view.ViewGroup;
-import transapps.mapi.MapView;
-import transapps.maps.plugin.tool.Group;
-import transapps.maps.plugin.tool.Tool;
-import transapps.maps.plugin.tool.ToolDescriptor;
+
+import com.atak.plugins.impl.AbstractPluginTool;
+import com.atakmap.android.meshcore.MeshCoreDropDownReceiver;
+
+import gov.tak.api.util.Disposable;
 
 /**
- * Please note:
- *     Support for versions prior to 4.5.1 can make use of a copy of AbstractPluginTool shipped with
- *     the plugin.
+ * Toolbar entry: fires {@link MeshCoreDropDownReceiver#SHOW_PLUGIN} to open the
+ * pane. Extends the 5.x SDK's {@link AbstractPluginTool} (the 4.6 build used a
+ * vendored transapps copy, deleted with the port).
  */
 public class MeshCoreTool extends AbstractPluginTool implements Disposable {
 

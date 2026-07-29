@@ -95,19 +95,30 @@ and APK built (`assembleCivDebug`), but none of this has been observed on hardwa
 
 ## The shipping picture — read this before planning features
 
-**Retail ATAK cannot load this plugin, and won't be able to until two things happen.**
+**The 5.x port is DONE and hardware-verified (2026-07-28).** The tree builds against
+**ATAK-CIV 5.5.1.8** (`./gradlew -PatakApiVersion=5.5.1 -PsdkPath=$PWD/sdk-5.5
+-Ptakdev.plugin=$PWD/sdk-5.5/atak-gradle-takdev.jar assembleCivDebug`; the SDK unzips to
+gitignored `sdk-5.5/`, tak.gov-only — never commit it). The port turned out to be
+**scaffolding only**: ATAK 5.0 deleted the `transapps.*` plugin layer, so
+`MeshCoreLifecycle`/`MeshCoreTool` now extend the SDK's `AbstractPlugin`/
+`AbstractPluginTool` (`gov.tak.api.plugin.IPlugin` model), `assets/plugin.xml` declares
+the IPlugin extension, and the vendored `plugin/support/` copies are deleted. **Every
+functional class — bridge, relay, contacts, engine, companion — compiled and ran
+unchanged.** Verified on the Ulefone with the 5.5 SDK dev host: discovery/API-match/load,
+BLE session + mesh enumeration, inbound direct chat (pane closed), chat bubble, typed
+direct reply decoded over the air, the engine's auto-receipt observed on the far radio,
+and an inbound receipt drawing ATAK's tick. **This drops 4.6:** the pre-port tree lives at
+tag/history `8c95e0d` and Codemagic's auto-trigger is disarmed (public CI cannot download
+the tak.gov SDK — see `codemagic.yaml`).
 
-1. **The 5.x port.** We build against ATAK-CIV **4.6.0.5** because that is the newest SDK
-   on public GitHub. Retail ATAK is 5.x and rejects an API-version mismatch outright. The
-   5.x SDK is **tak.gov only** (free account). Expect toolchain work — newer AGP/Gradle/JDK
-   — and re-verification of every SDK call used here: `CommsLogger`, `CotDispatcher`,
-   `Contacts`, `PluginConnector`, `CommsMapComponent`.
-2. **tak.gov signing.** Retail refuses locally-signed plugins regardless of version.
+What remains before a customer can install it:
+
+1. **tak.gov signing.** Retail refuses locally-signed plugins regardless of version.
    Submission is a **source zip** (not an APK) built from a clean tree; `git archive` is
-   the reliable way to produce one. A previous submission failed validation in 2 seconds
-   and the reason was never retrieved — **get the failure detail off the tak.gov build page
-   next time**. Account vetting is 2–5 business days, so start that clock early; it runs in
-   parallel with the port for free.
+   the reliable way to produce one (`sdk/`+`sdk-5.5/` are untracked, so they stay out
+   automatically). A previous submission failed validation in 2 seconds and the reason was
+   never retrieved — **get the failure detail off the tak.gov build page next time**. The
+   account already exists (that prior submission), so no vetting wait.
 
 **Distribution is already designed and is not our problem to solve.** Per
 `~/Downloads/README-auth.md`: identity is Supabase, `takhub_members.plugin_entitled` is the
@@ -124,10 +135,10 @@ scope for that infrastructure.
 1. ~~Verify the direct reply on hardware.~~ **DONE 2026-07-28** — see the verified table.
    Note the phone now gets a real GPS fix at the house (`±3 m`), so the position path can
    be re-checked with genuine satellite data rather than an injected mock.
-2. **The 5.x port.** Blocks everything customer-facing. Nothing shipped before this is
-   usable by the person who downloads it.
-3. **tak.gov submission.** After the port, not before — signing a 4.6 artifact produces
-   something nobody can load. Start the account vetting now regardless.
+2. ~~The 5.x port.~~ **DONE 2026-07-28, hardware-verified on ATAK-CIV 5.5.1.8** — see the
+   shipping picture above.
+3. **tak.gov submission.** The tree is now 5.5; `git archive` a source zip and submit.
+   Get the failure detail off the build page if it rejects.
 4. **Entitlement + in-app update.** Sign-in via `POST /api/community-login`, exchange with
    `verifyOtp`, read the member row for `plugin_entitled`, update through
    `/api/community-download`. Ask for the `client` parameter mentioned in the auth doc so

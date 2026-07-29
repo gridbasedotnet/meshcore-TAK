@@ -62,9 +62,13 @@ workflows:
         - ~/.gradle/caches
         - ~/atak-sdk-cache
         - ~/android-sdk
+    # ⚠️ Auto-trigger disarmed 2026-07-28 with the ATAK 5.5 port: the tree now builds
+    # only against the 5.x SDK, which is tak.gov-only — CI cannot download it from the
+    # public GitHub releases this workflow fetches, so every push build would fail.
+    # Re-arm by uploading the SDK as a Codemagic secure file and pointing the matrix at
+    # it; until then this workflow is start-manually-only.
     triggering:
-      events:
-        - push
+      events: []
       branch_patterns:
         - pattern: main
       cancel_previous_builds: true

@@ -27,3 +27,4 @@ signing.properties
 .DS_Store
 Thumbs.db
 upstream/
+sdk-5.5/
