@@ -28,3 +28,4 @@ signing.properties
 Thumbs.db
 upstream/
 sdk-5.5/
+.takdev/
