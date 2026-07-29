@@ -61,6 +61,30 @@ public final class ChatRelay implements CommsLogger {
                 }
             });
 
+    /**
+     * Wire msg_id → the ATAK messageId it was derived from. The wire id is the
+     * messageId's hashCode, which cannot be reversed -- so without this table a
+     * delivery receipt for a message the operator TYPED has no way back to the
+     * message ATAK stored, and the tick never draws (seen on hardware 2026-07-28:
+     * receipt arrived and reported in the pane, chat row stayed bare). Static
+     * because the receipt arrives at {@link MeshCoreBridge}, which has no reason
+     * to hold a ChatRelay reference just for this lookup; the plugin is a
+     * singleton so one table is the truth.
+     */
+    private static final Map<Integer, String> SENT_MSG_IDS =
+            Collections.synchronizedMap(
+                    new LinkedHashMap<Integer, String>(16, 0.75f, true) {
+                        @Override
+                        protected boolean removeEldestEntry(Map.Entry<Integer, String> e) {
+                            return size() > SEEN_MAX;
+                        }
+                    });
+
+    /** The ATAK messageId a relayed wire msg_id came from, or null if unknown. */
+    static String atakMessageIdFor(int msgId) {
+        return SENT_MSG_IDS.get(msgId);
+    }
+
     private boolean registered;
 
     public ChatRelay(MeshCoreBridge bridge, MeshCoreBridge.Events events) {
@@ -141,9 +165,13 @@ public final class ChatRelay implements CommsLogger {
             // Never re-transmit a message that arrived FROM the mesh. Ours are dispatched
             // inbound rather than sent, so they should not land here at all -- but if ATAK
             // ever forwards one, echoing it back onto the air would be a loop that burns
-            // airtime and duplicates every message.
+            // airtime and duplicates every message. Match the SENDER segment only: a chat
+            // uid is "GeoChat.<senderUid>.<conversationId>...", and a reply typed TO a mesh
+            // peer carries "meshcore-" in its conversation id -- a substring test ate the
+            // very replies this relay exists to carry (found on hardware 2026-07-28).
             String uid = msg.getUID();
-            if (uid != null && uid.contains("meshcore-")) {
+            if (uid != null && (uid.startsWith("GeoChat.meshcore-")
+                    || uid.startsWith("meshcore-"))) {
                 Log.d(TAG, "skipping mesh-origin chat " + uid);
                 return;
             }
@@ -179,6 +207,8 @@ public final class ChatRelay implements CommsLogger {
             int msgId = (key != null) ? key.hashCode() : (int) ts;
             if (msgId == 0)
                 msgId = 1;
+            if (key != null)
+                SENT_MSG_IDS.put(msgId, key);
 
             int max = GeoChat.maxTextBytes(GeoChat.SCOPE_BROADCAST, 0, false);
             String sent = clip(text, max);

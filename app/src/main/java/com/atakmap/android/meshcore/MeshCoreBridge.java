@@ -647,10 +647,14 @@ public final class MeshCoreBridge implements EngineListener {
         String who = callsignFor(sender);
 
         try {
-            // The original message's uid, per the §5.2 convention, so ATAK can match the
-            // receipt to the message the operator actually sent.
-            String messageUid = "MCTAK." + Mctak.hex8(receipt.origSender)
-                    + "." + Mctak.hex8(receipt.msgId);
+            // The original message's uid, so ATAK can match the receipt to the message the
+            // operator actually sent. A TYPED message's wire msg_id is a hash of ATAK's
+            // own messageId, so the relay's table is the only way back to it; the §5.2
+            // MCTAK convention is the fallback for engine-originated messages.
+            String messageUid = ChatRelay.atakMessageIdFor(receipt.msgId);
+            if (messageUid == null)
+                messageUid = "MCTAK." + Mctak.hex8(receipt.origSender)
+                        + "." + Mctak.hex8(receipt.msgId);
 
             CotEvent event = new CotEvent();
             event.setUID(messageUid);
