@@ -226,6 +226,17 @@ android {
 
     packagingOptions {
         exclude 'META-INF/INDEX.LIST'
+        // Extract native libraries from the APK — required for plugin loading
+        // (takdev 3.x lint enforces this)
+        jniLibs.useLegacyPackaging true
+    }
+
+    // Store archives defeat the plugin's inner signing check; takdev 3.x lint
+    // refuses a release build unless this is off.
+    bundle {
+        storeArchive {
+            enable = false
+        }
     }
 
     sourceSets {
