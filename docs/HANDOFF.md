@@ -134,6 +134,14 @@ What remains before a customer can install it:
    host) on the Ulefone plus the signed APK from `dist/`, and rerun the chat-loop check.
    First run on a customer-identical stack.
 
+   **✅ 5.8 SIGNED (2026-07-29 overnight):** submission `e7ff7fb` passed the pipeline —
+   the **retail-installable ATAK 5.8 plugin** is on GitHub release `signed-e7ff7fb`, in
+   `dist/` (sha256 `ec715609…`), and (if the USB push landed — VERIFY) on the Ulefone at
+   `/sdcard/Download/` next to the retail 5.8 APK. Tomorrow needs no tak.gov download at
+   all if both files are on the phone: uninstall the 5.5 dev host → install retail 5.8 →
+   first-run → install the signed plugin → load → smoke-test. Fallbacks from work: the
+   GitHub release (operator's GitHub login) or the tak.gov user_builds page.
+
    **⚠️ 5.8 PIVOT (late 2026-07-28):** tak.gov retail only goes back to **5.6**, so the
    5.5-signed build has no installable retail host. The tree now targets **5.8.0**
    (Gradle 8.14.3 / AGP 8.13.0 / compileSdk 36 per the 5.8 template — zero plugin-code
