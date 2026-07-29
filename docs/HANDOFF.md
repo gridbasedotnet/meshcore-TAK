@@ -1,7 +1,8 @@
 # Handoff — where this stands and what to do next
 
 **Written 2026-07-29 after the session that took the plugin from a template stub to a
-working two-way mesh bridge.** Read this before picking the work back up.
+working two-way mesh bridge; updated the same night after the hardware-verification
+session that closed the chat loop.** Read this before picking the work back up.
 
 ---
 
@@ -35,24 +36,29 @@ Verified means observed on the device or the radio, not inferred from code.
 | Repeaters on the map | 25 mapped with real coordinates |
 | Peers as ATAK contacts | `MOBILE` appeared in the contact list with a presence dot |
 | Phone-derived GPS | radios need no GPS of their own; position comes from ATAK's self marker |
+| Chat bubble on mesh contacts | `MAESTRO` row renders ATAK's own chat icon + presence dot, incl. from a cold contact registry (2026-07-28, Ulefone + GRIDBASE-HT) |
+| Typed direct reply → mesh | typed in ATAK's chat window; pane logged `mesh tx direct 8F35FA67`; decoded on `GRIDBASE-BASE` over the air: `GEOCHAT from 7825567D scope=1 dest=8F35FA67 'raw drain proof'` |
+| Delivery receipt end to end, incl. the tick | RECEIPT sent from the base radio; phone logged `delivered — MAESTRO got msg 14a54dad` and **ATAK drew the circled-check on the message row** |
+| Plugin runs with the pane CLOSED | after the `uiHandler` fix: inbound chat and receipts processed in real time with the drop-down shut (previously frozen — see traps) |
+| Supervision-timeout drop schedules a retry | radio power-off → `session down: GATT disconnected, status=8` → `link lost — retrying in 5s` → reattached |
 
 ## What is NOT verified
 
-- **Direct-scoped reply chooses `direct` over `broadcast`.** The logic is written and
-  compiles (`ChatRelay.senderFromMeshUid` → `GeoChat.direct`) but has never executed —
-  until 2026-07-28 there was **no way to type the reply**; the connector fix below opens
-  that path but has not run on hardware.
-- **Delivery receipts end to end.** The engine sends them correctly (direct-scope only,
-  addressed recipient, deduped, P0) and inbound receipts now dispatch as `b-t-f-d`, but no
-  receipt has been observed arriving.
-- **Out-of-range recovery.** The reconnect fix covers the adapter being switched off. A
-  walk-out-of-range drop uses a *different* path — GATT supervision timeout — never tested.
 - **Anything beyond one desk.** Two radios, ~1 m apart, one operator. No multi-hop through
-  repeaters, no second operator, no distance.
+  repeaters, no second operator, no distance. (A true walk-out-of-range drop is also still
+  untested — the supervision-timeout path was exercised by powering the radio off, which
+  is the same GATT path but not the same RF behaviour.)
 
 ---
 
-## The chat-bubble blocker — fix implemented 2026-07-28, NOT yet verified on device
+## The chat-bubble blocker — fix implemented AND VERIFIED ON HARDWARE 2026-07-28
+
+Everything below was confirmed live the same night (Ulefone RugKing 3 Pro ↔ GRIDBASE-HT
+over BLE, maestro's GRIDBASE-BASE on serial as the far end): bubble renders, conversation
+opens, typed reply goes out direct-scoped and decodes on the far radio, and the delivery
+receipt comes back all the way to ATAK's tick. Three more defects were found and fixed in
+the process — the relay's loop-guard eating replies, the view-post freeze, and the
+receipt/messageId mismatch; all three are described where they matter below.
 
 **Was:** a mesh contact had no chat bubble, so its conversation could not be opened. The
 contact carried **only** a `PluginConnector`; ATAK renders that as a plug icon and routes it
@@ -115,11 +121,9 @@ scope for that infrastructure.
 
 ## Suggested order of work
 
-1. **Verify the direct reply on hardware.** The connector fix is implemented and built
-   (section above lists exactly what to observe); the reply logic was already written. Use
-   maestro's Heltec over **serial** as the transmitter — see the testing note below. Note
-   the phone now gets a real GPS fix at the house (`±3 m`), so the position path can be
-   re-checked with genuine satellite data rather than an injected mock.
+1. ~~Verify the direct reply on hardware.~~ **DONE 2026-07-28** — see the verified table.
+   Note the phone now gets a real GPS fix at the house (`±3 m`), so the position path can
+   be re-checked with genuine satellite data rather than an injected mock.
 2. **The 5.x port.** Blocks everything customer-facing. Nothing shipped before this is
    usable by the person who downloads it.
 3. **tak.gov submission.** After the port, not before — signing a 4.6 artifact produces
@@ -183,10 +187,30 @@ the full-colour badge shown unmodified in Package Mgmt.
 silently never renders. Build the list as a custom view, and put it in a `ScrollView` or
 only the first two entries are reachable on this screen.
 
-**If inbound goes silent, power-cycle the radio first.** A session ended with the HT
-delivering every received packet as raw RX log frames and no decoded channel data. Keys
-matched, the link was up, the radio accepted sends. A power cycle fixed it completely. It
-was radio state, not code — do not go looking in the source first.
+**🛑 Never post through a View for anything that must run with the pane closed.** The
+receiver's `post()` was `templateView.post(r)`, and a detached View parks runnables in its
+own run-queue until the NEXT attach. Since every inbound datagram, chat injection, receipt,
+status update AND the reconnect timer went through it, closing the pane silently froze the
+whole plugin; reopening it replayed a 15-minute backlog in one burst. Diagnosed 2026-07-28,
+fixed with a main-looper `uiHandler` (see the field comment in `MeshCoreDropDownReceiver`).
+Watch for regressions: any new `templateView.post`/`postDelayed` reintroduces it.
+
+**If inbound goes silent, suspect the pane-closed freeze FIRST, then power-cycle the
+radio.** The night of 2026-07-28, "the radio stopped decoding" was actually the view-post
+freeze above: raw `0x88` RX-log pushes still appeared in logcat (they bypass the posted
+path) while the decoded data sat queued — which looks *exactly* like the radio delivering
+only raw RX frames. The earlier session's "power cycle fixed it entirely" may have really
+been the ATAK restart that came with it. A genuine radio-state failure may still exist;
+the discriminator is whether datagram processing resumes the moment the pane reopens.
+
+**maestro's `meshcore-py` cannot see binary channel data (MCTAK).** Its `PacketType` map
+has no `RESP_CODE_CHANNEL_DATA_RECV` (27) — the reader silently drops the frame, and the
+tools' `EventType.CHANNEL_DATA_RECV` listen loops die instantly on `AttributeError`
+(swallowed, so a live radio looks deaf; the queue entry is consumed and lost). Use
+`tools/raw_drain.py` (speaks the serial framing itself, decodes frame 27 + MCTAK text) and
+`tools/send_receipt.py` (crafts a delivered-RECEIPT) instead; both were used for the
+2026-07-28 verification. `mctak_beacon.py --listen-after` and `mctak_listen.py` have the
+broken event name and need fixing or the same raw approach.
 
 **Reinstalling the APK clears ATAK's "loaded" flag** for the plugin every time. Use
 `tools/atak-reload-plugin.sh <adb-serial> [apk]`; it resolves every tap from the view
