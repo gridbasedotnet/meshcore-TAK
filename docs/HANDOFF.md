@@ -130,8 +130,33 @@ signature is what retail ATAK loads; the pipeline also returned the proguard map
 
 What remains before a customer can install it:
 
-0. 🛑 **RETAIL SMOKE TEST RUN 2026-07-29 — the signed 5.8 build INSTALLS BUT DOES NOT
-   LOAD.** On retail ATAK-CIV 5.8.0.0 (31ad553) on the Ulefone, the signed `e7ff7fb` APK
+0. ✅ **RETAIL SMOKE TEST PASSED 2026-07-29 with `5d833dc`.** On retail ATAK-CIV 5.8.0.0
+   (31ad553) on the Ulefone, the TAK-signed `5d833dc` plugin **loads and runs**:
+
+   ```
+   api matches[…]; pluginApiVersion:com.atakmap.app@5.8.0.CIV
+   signature verified[com.atakmap.android.meshcore.plugin]
+   Loaded plugin: com.atakmap.android.meshcore.plugin, with extension count: 2   ← was 0
+   ToolMapComponent: Loading new IToolbarItem plugin: …plugin.MeshCoreTool@ac5b58
+   MeshCoreMapComponent: registering the plugin filter          ← our own code executing
+   MeshCoreDropDownReceiver: showing plugin drop down
+   ```
+
+   Package Mgmt shows **`✅ Loaded` / `Current`** with the lit blue trust shield, the tool
+   tile appears in the drawer, the pane opens reporting `Ready`, and its BLE scan lists
+   `MeshCore-GRIDBASE-HT`. **This is the first time the plugin has ever run on a
+   customer-identical stack** — retail host, TAK-signed artifact, no dev host on the device.
+   Signed APK + mapping are in `dist/` and `~/Downloads/` (bundle
+   `info-gridbase-net-20260729-070016.zip`, build 43828); APK sha256 `1f8b1233…`.
+
+   Benign noise seen at load, do not chase: `LayoutInflaterHelper: error, could not clear
+   out the constructor map: InvocationTargetException` — ATAK-internal, appears on both
+   load and unload.
+
+   The history below is kept because the failure mode is subtle and worth not repeating.
+
+   🛑 **What failed first (2026-07-29, `e7ff7fb`) — the signed 5.8 build INSTALLED BUT DID
+   NOT LOAD.** On retail ATAK-CIV 5.8.0.0 (31ad553) on the Ulefone, the signed `e7ff7fb` APK
    installed, showed in TAK Package Mgmt as "Not loaded / Current" with the **lit blue
    trust shield**, and the load dialog said *"already installed and is compatible"*.
    logcat then showed the two gates PASSING and the load failing anyway:
@@ -165,10 +190,17 @@ What remains before a customer can install it:
    ⚠️ **The 5.5-signed build (`cab89db`) has this defect identically** — it was never
    load-tested on a retail host. Neither signed artifact to date is loadable.
 
-   **Next: resubmit.** Zip for `5d833dc` is cut and staged at
-   `~/Downloads/meshcore-TAK-5d833dc.zip` (single root folder, verified). Upload to the
-   tak.gov Third Party Pipeline, then repeat the load test — it is a two-minute check now
-   that the phone is on a retail stack.
+   **Resubmitted and passed:** submission `5d833dc` → build **43828**, Success at
+   2026-07-29 08:04 (pipeline clock; the page renders timestamps in a different zone than
+   its own HTML, so trust elapsed time, not the wall clock). Verified in the signed
+   artifact before installing: the dex now contains
+   `Lcom/atakmap/android/meshcore/plugin/MeshCoreLifecycle;` and `…/MeshCoreTool;` with
+   their real names while every other class stays obfuscated (`plugin/a`, `a$a`, …), and
+   `atakplugin/*` is zero.
+
+   ⚠️ **Checking the dex: do not anchor the grep on `^L`.** `strings` emits a length-prefix
+   byte before each descriptor, so `grep -E "^Lcom/..."` silently matches nothing and reads
+   as a failure. Use an unanchored `grep -oE "Lcom/atakmap/android/meshcore/plugin/[A-Za-z0-9_$]+;"`.
 
    **Generally: a plugin that loads in debug proves nothing about the signed artifact.**
    The load path only exercises minified names on a release build. Always verify the
