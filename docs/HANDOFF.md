@@ -134,14 +134,24 @@ What remains before a customer can install it:
    host) on the Ulefone plus the signed APK from `dist/`, and rerun the chat-loop check.
    First run on a customer-identical stack.
 
+   **⚠️ 5.8 PIVOT (late 2026-07-28):** tak.gov retail only goes back to **5.6**, so the
+   5.5-signed build has no installable retail host. The tree now targets **5.8.0**
+   (Gradle 8.14.3 / AGP 8.13.0 / compileSdk 36 per the 5.8 template — zero plugin-code
+   changes) and submission `e7ff7fb` went into the pipeline the same night; the verdict
+   arrives by email. **Tomorrow's smoke test = retail ATAK-CIV 5.8** (its APK is staged on
+   the phone/Downloads) **+ the signed 5.8 artifact downloaded from the tak.gov
+   user_builds page** (works from any network with the operator's login; the signed APK is
+   inside the log bundle, named `…-unsigned.apk` — it isn't).
+
    **⚠️ Next session is OFF the home network (at work, 2026-07-29).** Staged for that:
    - Signed APK + proguard mapping: GitHub release `signed-cab89db` on this repo, and
      (if the push landed) on the Ulefone at `/sdcard/Download/`.
-   - Still needed: **retail ATAK-CIV 5.5 APK from tak.gov** (operator login). Download it
-     onto the phone or laptop before/at work; without it the smoke test cannot start.
-   - Install order on the Ulefone: uninstall the SDK dev host (`com.atakmap.app.civ` —
-     signature differs from retail, and ATAK data wipes again), install retail, first-run
-     wizard, install the signed plugin APK, load via Settings → TAK Package Mgmt.
+   - Retail **ATAK-CIV 5.8** APK: downloaded to the desktop's `~/Downloads`, push to the
+     Ulefone's `/sdcard/Download/` queued on next USB attach (verify it landed!).
+   - Install order on the Ulefone: uninstall the 5.5 SDK dev host (`com.atakmap.app.civ`
+     — signature differs from retail, ATAK data wipes again), install retail 5.8,
+     first-run wizard, install the signed **5.8** plugin APK (from the e7ff7fb build once
+     it passes — the 5.5-signed one will NOT load on 5.8), load via TAK Package Mgmt.
    - Far-end radio: maestro's base radio is at home. At work, use **GRIDBASE-MOBILE**
      (vehicle) as the peer via the standalone MeshCore app, or settle for verifying
      plugin-loads + session + live DFW-mesh RX if in coverage. The full
