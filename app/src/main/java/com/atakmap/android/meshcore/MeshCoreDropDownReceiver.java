@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.BroadcastReceiver;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.content.SharedPreferences;
 import android.preference.PreferenceManager;
@@ -160,9 +162,21 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         @Override
         public void run() {
             refreshTabs();
-            templateView.postDelayed(this, READINESS_TICK_MS);
+            uiHandler.postDelayed(this, READINESS_TICK_MS);
         }
     };
+
+    /**
+     * 🛑 Never post through {@code templateView}. A detached View parks runnables in its
+     * own run-queue until the NEXT attach — and the pane is detached whenever it is
+     * closed, which in the field is almost always. Routing work through the view froze
+     * the ENTIRE plugin with the pane shut: inbound datagrams, chat, map updates, the
+     * reconnect timer — all of it queued silently and replayed en masse when the pane
+     * reopened (found on hardware 2026-07-28: a 15-minute backlog, including a
+     * disconnect that never retried). This handler is the same main thread without the
+     * attachment dependency; touching detached views from it is safe.
+     */
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
     private final BluetoothAdapter adapter;
     private BleScanner scanner;
@@ -290,7 +304,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
         }
 
         watchAdapterState();
-        templateView.postDelayed(readinessTick, READINESS_TICK_MS);
+        uiHandler.postDelayed(readinessTick, READINESS_TICK_MS);
     }
 
     /* ------------------------------ scanning ------------------------------ */
@@ -859,12 +873,12 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
 
         setStatus("Reconnecting in " + (delay / 1000) + "s…");
         append("link lost — retrying in " + (delay / 1000) + "s");
-        templateView.postDelayed(pendingReconnect, delay);
+        uiHandler.postDelayed(pendingReconnect, delay);
     }
 
     private void cancelReconnect() {
         if (pendingReconnect != null) {
-            templateView.removeCallbacks(pendingReconnect);
+            uiHandler.removeCallbacks(pendingReconnect);
             pendingReconnect = null;
         }
     }
@@ -1295,7 +1309,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     }
 
     private void post(Runnable r) {
-        templateView.post(r);
+        uiHandler.post(r);
     }
 
     private void setStatus(String s) {
@@ -1321,7 +1335,7 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
     public void disposeImpl() {
         userDisconnected = true;
         cancelReconnect();
-        templateView.removeCallbacks(readinessTick);
+        uiHandler.removeCallbacks(readinessTick);
         if (adapterWatcher != null) {
             try {
                 atakContext.unregisterReceiver(adapterWatcher);
