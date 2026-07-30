@@ -12,7 +12,7 @@ section.
 
 | | |
 |---|---|
-| **ATAK-CIV 5.6 or newer** | from tak.gov. Built and verified against **5.8.0**. Not the SDK developer build — retail |
+| **ATAK-CIV 5.6 or newer** | from tak.gov. TAK-signed for **5.6 & newer**. Not the SDK developer build — retail |
 | **A MeshCore radio** | a **companion-BLE** build: Heltec V3, RAK, or similar |
 | **A second radio** | you need two to prove anything. One radio can only talk to itself |
 | **Your Patreon email** | the plugin download is gated to the beta tier, and it checks the email on your Patreon account |
@@ -34,7 +34,7 @@ pledge is not on the beta tier. Reply to the announcement email and it gets fixe
 
 ## 2 · Install ATAK, then the plugin
 
-Install retail **ATAK-CIV 5.8** and complete its first-run wizard before touching the plugin.
+Install retail **ATAK-CIV 5.6 or newer** and complete its first-run wizard before touching the plugin.
 
 Then install the plugin APK and load it:
 

@@ -3,8 +3,8 @@
 An ATAK plugin that bridges ATAK to **MeshCore** LoRa radios, so a team keeps shared
 situational awareness with no cell service, no WiFi, and no TAK server.
 
-Signed by the TAK Product Center third-party pipeline and verified running on **retail
-ATAK-CIV 5.8**.
+Signed by the TAK Product Center third-party pipeline for retail **ATAK-CIV 5.6 & newer**,
+hardware-confirmed loading on 5.8.0.0.
 
 ---
 
@@ -36,7 +36,7 @@ plugin reattaches without being asked.
 
 | | |
 |---|---|
-| **ATAK** | ATAK-CIV **5.6 or newer** (built and verified against 5.8.0). Retail, from tak.gov |
+| **ATAK** | ATAK-CIV **5.6 & newer**. Retail, from tak.gov |
 | **Android** | A device that runs ATAK. Verified on Ulefone RugKing 3 Pro |
 | **Radio** | A MeshCore **companion-BLE** build — e.g. Heltec V3, RAK, or similar |
 | **Channel** | A shared encrypted channel key, the same on every radio in your team |

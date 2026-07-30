@@ -298,6 +298,53 @@ scope for that infrastructure.
 
 ---
 
+## The version gate — lowered to 5.6.0, hardware-confirmed (2026-07-30)
+
+A beta tester (Liam, on retail ATAK-CIV **5.6.0.12** from the Play Store) hit the plugin's
+manifest gate on first install: `This plugin requires software version: 5.8.0.CIV but you are
+running: 5.6.0.CIV` — screenshotted twice, once from the Hub download and once from the
+`5d833dc` APK emailed directly, both the identical error. Root cause: `app/build.gradle:18`
+defaulted `ATAK_VERSION` to `5.8.0`, and every submission to date (including tak.gov's, which
+builds with zero `-P` flags) stamped that exact string into the manifest's `plugin-api`
+placeholder.
+
+**Fix (commit `8ffa9fd`):** lowered the default to `5.6.0` — tak.gov retail's actual floor
+(retail only goes back to 5.6; see the 5.8 pivot note above). No plugin code changed, same
+pattern as the 5.5.1 → 5.8.0 move.
+
+**Submitted and signed same day** (`info-gridbase-net-20260730-141801.zip`). Verified before
+installing: dex still keeps `MeshCoreLifecycle`/`MeshCoreTool` by name (8 helper classes
+minified to `a`/`a$a`…`a$g`, zero leakage into the old `atakplugin.*` namespace — the `5d833dc`
+proguard fix held), and the manifest's `plugin-api` placeholder reads
+`com.atakmap.app@5.6.0.CIV`. sha256 `42494583aae68c93fa6cd70b8767e6c78aaceb142f49aa5c1611f6b1f5b96a11`.
+
+**🎯 This answers the open question from the 5.8 pivot: ATAK's plugin loader is a
+MINIMUM-version gate, not an exact match.** Installed the 5.6.0-declared signed APK over the
+already-running `5d833dc` (5.8.0-declared) plugin on the Ulefone — retail ATAK-CIV 5.8.0.0 the
+whole time, never touched — via `tools/atak-reload-plugin.sh`. It loaded clean: no version
+dialog, `MeshCoreDropDownReceiver` reconnecting, `chat relay armed — replies in ATAK go out
+over the mesh`, the plugin pane open and fully rendering (radio list, Scan/Disconnect,
+`Reconnecting in 20s…`). A build declaring 5.6.0 runs unmodified on a 5.8.0.0 host — so **one
+artifact now covers the whole 5.6–5.8 range**, no build matrix, no per-version submissions.
+
+**Not yet verified:** an actual ATAK 5.6.x *host* — the exact-equal case, which is the easier
+side of the same inequality and expected to be a formality, but Liam's device is the real test.
+He's been sent the new build; his confirmation is the thing still open here.
+
+**Distribution updated the same day:** `takhub_downloads` (Supabase project
+`qwopdlnvuuzukshkdrvl`, slug `meshcore-tak`) now points `storage_path` at the new object in the
+`takhub-files` bucket, `version` reads `1.0 (8ffa9fd) · ATAK-CIV 5.6.0`, and the description's
+compatibility line reads "TAK-signed for retail ATAK-CIV 5.6 & newer." Same slug, same download
+link everyone already has — every download from here forward gets the wider-compatibility build
+automatically.
+
+🛑 **Commit `8ffa9fd` is local to `gridbase-eud` only as of this writing — not yet pushed.**
+This repo is the one exception to the usual Syncthing mirror (see Environment facts below);
+push before building on the desktop or the two clones drift exactly the way that section warns
+about.
+
+---
+
 ## Suggested order of work
 
 1. ~~Verify the direct reply on hardware.~~ **DONE 2026-07-28** — see the verified table.
