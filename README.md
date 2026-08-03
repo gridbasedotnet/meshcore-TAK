@@ -119,6 +119,8 @@ relicensing option is intact.
 
 Copyright © 2026 Off-Grid Cyberdeck LLC (d/b/a GRIDBASE).
 
+Want to support? www.patreon.com/gridbase
+
 **Trademarks.** The GPL grants rights in the *code*. It does not grant rights in the
 **GRIDBASE** and **MeshCore TAK** names or the logos and icons in `branding/`. Forks are very
 welcome and must simply use their own name and marks. "ATAK", "TAK" and "MeshCore" belong to
