@@ -1,88 +1,135 @@
 # meshcore-TAK
 
-An [ATAK](https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV) plugin for
-[MeshCore](https://github.com/ripplebiz/MeshCore) — bridging MeshCore LoRa mesh radios into TAK
-for off-grid position reporting (PLI) and messaging, in the same spirit as the existing
-Meshtastic ATAK integration.
+**A native MeshCore LoRa client for ATAK. Off-grid position, chat and map objects for your
+team — no TAK server, no cell service, no amateur licence.**
 
-> **Status: signed for retail (2026-07-28).** Position and chat move both ways over LoRa,
-> verified on hardware — including delivery receipts through to ATAK's tick. Targets ATAK
-> **5.5.1**, and the tak.gov Third Party Pipeline has built and **signed** the CIV release
-> (signer: TAK Product Center Untrusted Plugin Release; APK in gitignored `dist/`).
-> Remaining before release: retail-ATAK smoke test, entitlement/distribution wiring, and an
-> off-the-bench field test. **Read `docs/HANDOFF.md` before picking this up.**
+An [ATAK](https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV) plugin that bridges
+[MeshCore](https://github.com/ripplebiz/MeshCore) LoRa mesh radios into TAK over the MeshCore
+companion-BLE protocol. It operates under Part 15 ISM — MeshCore traffic is encrypted, so no
+callsign is required and none is transmitted.
 
-## Why
+**Licence:** GPL-3.0-or-later · **ATAK-CIV 5.6 and newer** · **Plugin version 1.0**
 
-A mature ATAK plugin exists for Meshtastic, but nothing equivalent exists for MeshCore.
-This project fills that gap and will be released publicly.
+---
 
-## Planned architecture (draft — see `docs/architecture.md`)
+## Install
 
-```
-ATAK core ──(plugin API / CotService)── meshcore-TAK plugin ──(BLE / USB serial)── MeshCore companion radio
-```
+Grab the TAK-signed APK from the
+**[Releases page](https://github.com/gridbasedotnet/meshcore-TAK/releases)**, then follow
+**[docs/INSTALL.md](docs/INSTALL.md)** — it covers radio setup, channel keys, pairing, and the
+mistakes that catch everyone.
 
-- **TAK side:** standard ATAK plugin (`IPlugin` lifecycle + MapComponent) built against the
-  **5.5** ATAK-CIV SDK, consuming/producing Cursor-on-Target (CoT) events.
-- **Mesh side:** MeshCore *companion protocol* client over **BLE** (USB serial later), implemented
-  in the plugin — MeshCore's Android app does not expose an IPC surface the way the Meshtastic app
-  does, so the plugin talks to the radio directly.
-- **Bridging: full CoT forwarding.** Compact hand-packed codecs for high-frequency types
-  (PLI, GeoChat), plus a generic compressed+fragmented path for arbitrary CoT — CoT XML is far
-  too verbose to put on LoRa raw.
+You need retail ATAK-CIV 5.6+, two MeshCore companion-BLE radios (Heltec V3, RAK, T-Deck or
+similar), and a shared channel key.
 
-**License:** GPL-3.0 (see `LICENSE`).
+> Retail ATAK only loads plugins signed by the TAK Product Center pipeline. A locally-built
+> APK will be refused regardless of version — it works only against an SDK developer build.
+
+## What it does
+
+Peers on the map with their callsigns. Chat both directions through ATAK's own GeoChat,
+including real 1:1 conversations with delivery receipts. Automatic position beaconing taken
+from ATAK's self marker, so the radio needs no GPS of its own. Encrypted channel management
+with key fingerprints you can compare at a glance. Unattended reconnect after a dropped link
+or an ATAK restart.
+
+Arbitrary CoT — markers, waypoints, drawings — rides a fountain-coded transfer path. That
+path is implemented and unit-tested but **has not yet been verified on hardware**; treat it
+as untested until this note goes away.
+
+Full list, with the honest limits: **[docs/FEATURES.md](docs/FEATURES.md)**. Release history
+and what is not yet in a signed build: **[CHANGELOG.md](CHANGELOG.md)**.
+
+## Why this exists
+
+A mature ATAK plugin exists for Meshtastic; nothing equivalent existed for MeshCore. LoRa is
+slow and shared, so the interesting problem is not "get CoT onto the radio" — it is spending
+airtime honestly. This plugin computes LoRa time-on-air from the radio's own SF/BW/CR and
+spends it from a token bucket, packs the high-frequency types (position, chat) into
+hand-rolled binary codecs, and puts everything else through a rateless erasure-coded transfer
+path so a lost fragment doesn't cost the whole object.
+
+## The wire format is specified
+
+**[docs/payload-spec.md](docs/payload-spec.md)** is a normative specification of MCTAK — the
+payload format carried inside MeshCore channel datagrams — with RFC-2119 language, a kind
+registry, and an evolution contract. Golden test vectors live in
+[`docs/payload-spec-fixtures/`](docs/payload-spec-fixtures/) and are byte-verified on every
+test run.
+
+It is intended to be sufficient for a clean-room implementation on another platform. If you
+build one, please open an issue — the spec has not yet been validated against a second
+independent implementation, and that is the one thing it needs most.
 
 ## Repository layout
 
 ```
-app/                 ATAK plugin module (ATAK-CIV 5.5 IPlugin scaffolding; template-derived).
-upstream/            Gitignored working checkouts of the upstream repos.
+app/                        The ATAK plugin.
+  src/main/java/…/meshcore/
+    companion/              MeshCore companion protocol client (BLE transport in ble/).
+    mctak/                  MCTAK wire codecs — the reference implementation of the spec.
+    engine/                 Airtime governor, dedup, classifier, fountain transfer engine.
+    plugin/                 ATAK 5.x IPlugin lifecycle and tool registration.
+  src/test/                 ~175 pure-JVM tests. No device or SDK required.
 docs/
-  architecture.md    Design doc — living document, includes open questions.
-  protocol-notes.md  Reverse-engineering notes on the MeshCore companion protocol.
-  HANDOFF.md         START HERE — current state, what is verified, and what to do next.
-  channels.md        Operator guide: setting up an encrypted channel between two radios.
-  chat.md            Chat both ways between ATAK GeoChat and the mesh.
-  reference/         Distilled notes from the three upstream repos (not vendored source).
-    meshcore/
-    atak/
-    meshtastic-plugin/
+  INSTALL.md                Operator guide — start here to use it.
+  DEVELOPING.md             Build, test, submit, and the traps. Start here to work on it.
+  FEATURES.md               What it does, and what it deliberately does not.
+  payload-spec.md           Normative MCTAK wire specification.
+  payload-spec-fixtures/    Golden vectors, byte-checked by FixtureVerifyTest.
+  architecture.md           Design notes.
+  protocol-notes.md         Reverse-engineering notes on the MeshCore companion protocol.
+  channels.md, chat.md      Focused operator guides.
+  reference/                Distilled notes on upstream projects — not vendored source.
+tools/                      Python and shell helpers for bench testing against real radios.
+branding/                   Logo and icon sources.
 ```
 
 ## Building
 
-The plugin targets ATAK-CIV **5.5.1** and builds with the `atak-gradle-takdev` plugin in
-offline mode (toolchain matches the 5.5 plugintemplate: Gradle 8.13, AGP 8.8.2, compileSdk 35):
+Requires the ATAK-CIV 5.6 SDK from [tak.gov](https://tak.gov) (free account — 5.x SDKs are not
+on public GitHub). Full instructions, toolchain pins and the tak.gov submission recipe are in
+**[docs/DEVELOPING.md](docs/DEVELOPING.md)**.
 
-1. Download the ATAK-CIV 5.5 SDK zip from [tak.gov](https://tak.gov) (free account — 5.x SDKs
-   are not on public GitHub) and unzip it into `sdk-5.5/` (gitignored) so `sdk-5.5/main.jar`
-   and `sdk-5.5/atak-gradle-takdev.jar` exist. 🛑 Never commit the SDK.
-2. `cp local.properties.template local.properties` and fill in your Android SDK path and a
-   signing keystore (instructions inside).
-3. `./gradlew -PsdkPath=$PWD/sdk-5.5 -Ptakdev.plugin=$PWD/sdk-5.5/atak-gradle-takdev.jar assembleCivDebug`
+```sh
+cp local.properties.template local.properties
+./gradlew -PsdkPath=$PWD/sdk-5.6 -Ptakdev.plugin=$PWD/sdk-5.6/atak-gradle-takdev.jar assembleCivDebug
+./gradlew test        # codecs, engine and protocol — pure JVM, no SDK needed
+```
 
-The build **defaults** (no `-P` flags) are deliberately correct for the tak.gov Third Party
-Pipeline, which runs `assembleCivRelease` with this tree's own wrapper and no arguments —
-see `docs/HANDOFF.md` for the full submission recipe. Codemagic's push trigger is disarmed
-(public CI cannot fetch the tak.gov SDK); re-arm by supplying it as a secure file.
+🛑 Never commit the SDK, a keystore, or `local.properties`. All are gitignored and none has
+ever been in this repository.
 
-## ATAK compatibility — read before installing
+## Contributing
 
-| You have | Will it load this plugin? |
-|---|---|
-| **Retail ATAK-CIV 5.5** (Play Store / tak.gov release) | **Yes — the tak.gov-signed release APK only** (the pipeline-signed build in `dist/`). Locally-built APKs are refused regardless of version. |
-| **SDK developer build** (`atak.apk` inside the 5.5 SDK zip) | Yes — debug or release, locally signed; this is the development path. |
-| Any ATAK on a different API line (incl. 4.x) | No — ATAK rejects the API-version mismatch. The last 4.6-targeted tree is commit `8c95e0d`. |
+Contributions are welcome — see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 
-Install the host first, launch it once, then install the plugin and load it via
-Settings → TAK Package Mgmt.
+One thing to know up front: this project requires a signed
+**[Contributor Licence Agreement](CLA.md)**. meshcore-TAK is and will remain GPL-3.0, but some
+organisations cannot ship GPL code, and offering them separate commercial terms is only
+possible if one party holds sufficient rights in the whole work. The CLA keeps that door open
+without taking your work away from you — you keep your copyright, and your contribution stays
+GPL-3.0 regardless.
 
-For on-air testing you'll need a MeshCore companion device (e.g. Heltec V3, RAK4631, T-Deck).
+Security issues: please see **[SECURITY.md](SECURITY.md)** rather than opening a public issue.
+
+## Licence
+
+GPL-3.0-or-later. See [LICENSE](LICENSE) for the full text, and [COPYRIGHT.md](COPYRIGHT.md)
+for provenance — who owns what, what came from the ATAK plugin template, and why the
+relicensing option is intact.
+
+Copyright © 2026 Off-Grid Cyberdeck LLC (d/b/a GRIDBASE).
+
+**Trademarks.** The GPL grants rights in the *code*. It does not grant rights in the
+**GRIDBASE** and **MeshCore TAK** names or the logos and icons in `branding/`. Forks are very
+welcome and must simply use their own name and marks. "ATAK", "TAK" and "MeshCore" belong to
+their respective owners; this project is not affiliated with or endorsed by the TAK Product
+Center or the MeshCore project.
 
 ## Upstream references
 
-- MeshCore: https://github.com/ripplebiz/MeshCore
-- ATAK-CIV: https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV
-- Meshtastic: https://github.com/meshtastic (firmware, protobufs, ATAK plugin)
+- MeshCore — https://github.com/ripplebiz/MeshCore
+- ATAK-CIV — https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV
+- Meshtastic ATAK plugin — https://github.com/meshtastic/ATAK-Plugin (studied as prior art;
+  no code taken — see [COPYRIGHT.md](COPYRIGHT.md))

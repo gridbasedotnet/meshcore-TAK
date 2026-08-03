@@ -1,7 +1,7 @@
-# MeshCore TAK — beta guide
+# MeshCore TAK — install and first contact
 
-Welcome, and thanks for testing. This gets you from nothing to two radios talking through
-ATAK. Budget about half an hour the first time.
+This gets you from nothing to two radios talking through ATAK. Budget about half an hour the
+first time.
 
 If something here is wrong or unclear, that is itself a bug worth reporting — see the last
 section.
@@ -12,29 +12,31 @@ section.
 
 | | |
 |---|---|
-| **ATAK-CIV 5.6 or newer** | from tak.gov. TAK-signed for **5.6 & newer**. Not the SDK developer build — retail |
-| **A MeshCore radio** | a **companion-BLE** build: Heltec V3, RAK, or similar |
+| **ATAK-CIV 5.6 or newer** | from [tak.gov](https://tak.gov). Retail — not the SDK developer build |
+| **A MeshCore radio** | a **companion-BLE** build: Heltec V3, RAK, T-Deck or similar |
 | **A second radio** | you need two to prove anything. One radio can only talk to itself |
-| **Your Patreon email** | the plugin download is gated to the beta tier, and it checks the email on your Patreon account |
+
+You do **not** need a TAK server, a data plan, a GPS-equipped radio, or an internet
+connection once you're set up.
 
 ---
 
 ## 1 · Get the plugin
 
-1. Go to **gridbase.net**, community hub, and sign in with **the email on your Patreon
-   account** — not necessarily the one you use everywhere else. This is the single most
-   common stumble.
-2. There are no passwords. You get a magic link by email; click it.
-3. Download **MeshCore TAK** from the downloads list.
+Download the signed APK from the
+[Releases page](https://github.com/gridbasedotnet/meshcore-TAK/releases).
 
-If sign-in says you have no access, your Patreon email and your hub email differ, or the
-pledge is not on the beta tier. Reply to the announcement email and it gets fixed manually.
+Take the **`-civ-release-TAKSIGNED.apk`** asset. That signature is from the TAK Product
+Center's third-party pipeline, and it is what retail ATAK will load — a locally-built APK is
+refused by retail ATAK regardless of version.
 
----
+If you would rather build it yourself, see [DEVELOPING.md](DEVELOPING.md). Note that a
+self-built plugin only loads into an SDK developer build of ATAK, not retail.
 
 ## 2 · Install ATAK, then the plugin
 
-Install retail **ATAK-CIV 5.6 or newer** and complete its first-run wizard before touching the plugin.
+Install retail **ATAK-CIV 5.6 or newer** and complete its first-run wizard *before* touching
+the plugin.
 
 Then install the plugin APK and load it:
 
@@ -47,22 +49,26 @@ the TAK Product Center signature.
 > update you must go back to Package Mgmt and load it again. This is ATAK's behaviour, not
 > ours, and it catches everyone.
 
----
-
 ## 3 · Set up the radio — read this part
 
 ### Frequency
 
 A freshly flashed MeshCore radio comes up on **869.618 MHz**. That is the EU868 band. **In
 the United States it lands in a cellular downlink band.** Set every new radio before it
-transmits:
+transmits.
+
+United States / North Texas mesh standard:
 
 ```
 910.525 MHz   ·   BW 62.5   ·   SF7   ·   CR5
 ```
 
 Use whatever tool you normally use for your radio — the MeshCore phone app, `meshcore-cli`,
-or the device's own UI.
+or the device's own UI. Check your own region's band plan; the numbers above are not
+universal.
+
+**Regulatory:** MeshCore is encrypted, so this operates under **Part 15 ISM**, not Part 97
+amateur. No amateur licence is required and no station ID is transmitted.
 
 ### Channel
 
@@ -76,8 +82,6 @@ bookkeeping and does not have to match.
 The plugin shows each channel's **key fingerprint** — a short hex string. Compare
 fingerprints across your radios: **if they do not match, the radios cannot hear each other,
 and it looks exactly like being out of range.** Silence is the symptom of both.
-
----
 
 ## 4 · Pair and connect
 
@@ -98,26 +102,24 @@ Three indicator dots tell you where you stand:
 **Position red is normal indoors.** Without a fix the plugin deliberately suppresses position
 beaconing rather than reporting a wrong location. Get outside and it goes green.
 
----
-
 ## 5 · First contact
 
 With two radios on the same channel:
 
-- **Chat** — open ATAK's chat, send to **All Chat Rooms**. It goes out over the mesh. The
-  pane logs `mesh tx broadcast`.
+- **Chat** — open ATAK's chat, send to **All Chat Rooms**. It goes out over LoRa. The pane
+  logs `mesh tx broadcast`.
 - **Direct message** — message a mesh contact directly; it opens a real 1:1 conversation and
   is the only scope that gets a delivery receipt.
 - **Position** — outdoors with a fix, your position beacons automatically.
-- **The map** — peers and repeaters appear as markers.
+- **The map** — peers and repeaters appear as markers, named once their IDENT arrives.
 
 ---
 
 ## Troubleshooting
 
 **The map is a blank white globe.**
-Not our plugin. ATAK's Map Source is set to `Online` with nothing cached. Open the map source
-selector and switch it to `Local`, then pick a tileset.
+Not the plugin. ATAK's Map Source is set to `Online` with nothing cached. Open the map source
+selector, switch to `Local`, and pick a tileset.
 
 **The plugin says "Not loaded" after an update.**
 Expected. Package Mgmt → tick → Load. See section 2.
@@ -129,14 +131,13 @@ In order of likelihood:
    you — the link is not symmetrical. Get outside or get high.
 3. **Wrong channel selected for transmit.** Check the Channel page.
 
-Note that the radio accepting a packet only means it transmitted. It does not mean anyone
-heard it. Only a second radio proves that.
+The radio accepting a packet only means it transmitted. It does not mean anyone heard it.
+Only a second radio proves that.
 
 **Inbound traffic stopped.**
 First check whether the radio is still connected — the pane will say. If the session is up
 and traffic still is not arriving, power-cycle the radio; MeshCore firmware occasionally gets
-into a state where it receives raw frames but stops decoding channel data. A power cycle
-clears it.
+into a state where it receives raw frames but stops decoding channel data.
 
 **The radio will not pair, or the PIN is rejected.**
 Resetting a MeshCore radio clears the Bluetooth bond **and rotates the PIN**. Remove the old
@@ -147,9 +148,16 @@ A companion-BLE radio advertises in short windows and goes quiet once something 
 to it. Only one device can hold it at a time — if your phone's MeshCore app is connected, the
 plugin cannot be. Disconnect one first.
 
+**Peers show as `MC-XXXXXXXX` instead of a callsign.**
+A peer's name arrives in its IDENT, which is sent on channel join and then every 30 minutes.
+Give it a moment, or have the other operator reselect their channel to force one.
+
 ---
 
 ## Reporting bugs
+
+Open an issue at
+[github.com/gridbasedotnet/meshcore-TAK/issues](https://github.com/gridbasedotnet/meshcore-TAK/issues).
 
 Include:
 
@@ -158,9 +166,12 @@ Include:
 2. **What both ends were doing** — one radio's story is half the picture.
 3. **Your ATAK version and radio firmware version.** The pane shows the firmware.
 4. **A crash?** Say so explicitly. Release builds are minified, but the ProGuard mapping for
-   every build is kept, so a stack trace can be decoded — it is not garbage, please send it.
+   every release is kept, so a stack trace can be decoded — it is not garbage, please send it.
 
-Things already known and not worth reporting:
+Please don't paste channel keys into an issue. Fingerprints are fine, and are usually what
+actually matters.
+
+Known and not worth reporting:
 
 - Position stays red indoors — by design
 - Voice and image sending are not implemented; they are deliberately deferred

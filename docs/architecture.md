@@ -137,8 +137,12 @@ changelog until the first tagged release, then CHANGELOG.md starts.
 
 ## Open questions
 
-- [x] SDK pin: **ATAK-CIV 4.6.0.5** (newest 4.x on public GitHub; API window 4.6.x).
-      See docs/reference/atak/plugin-anatomy.md.
+- [x] SDK pin: **ATAK-CIV 5.6.0** (tak.gov, account required). Originally pinned to 4.6.0.5,
+      the newest 4.x on public GitHub; the 5.x port replaced the deleted `transapps` layer with
+      the `gov.tak.api.plugin.IPlugin` model and every functional class compiled unchanged. The
+      floor is 5.6 because tak.gov retail goes no further back, and ATAK's loader is a
+      *minimum*-version gate, so one artifact covers 5.6 and newer.
+      See docs/reference/atak/plugin-anatomy.md and docs/DEVELOPING.md.
 - [x] Wire format: **docs/payload-spec.md (MCTAK v0.1 draft)** — 10 B common header,
       kind registry, 28 B PLI, GeoChat + gated receipts, systematic LT fountain
       (S=149, K≤220, m*-calibrated schedule), raw-DEFLATE with reserved dictionary/zstd

@@ -30,6 +30,12 @@ when the receipt comes back.
 **It recovers on its own.** Drop the Bluetooth link, walk out of range, or restart ATAK — the
 plugin reattaches without being asked.
 
+**Map objects over the mesh.** Markers, waypoints and drawings the operator sends are
+compressed and carried on a fountain-coded transfer path, so a lost fragment costs a
+retransmitted symbol rather than the whole object. ⚠️ **New and not yet verified on
+hardware** — the codecs and engine are unit-tested, but this has not been run radio-to-radio.
+Treat it as untested until this note is removed.
+
 ---
 
 ## What you need
