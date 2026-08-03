@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Off-Grid Cyberdeck LLC (d/b/a GRIDBASE) <info@gridbase.net>
+
 package com.atakmap.android.meshcore.companion;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -64,6 +67,7 @@ public class ClientTest {
         final List<ChannelMsgRecvV3> channelTexts = new ArrayList<ChannelMsgRecvV3>();
         final List<ContactMsgRecvV3> directTexts = new ArrayList<ContactMsgRecvV3>();
         final List<ContactFrame> contacts = new ArrayList<ContactFrame>();
+        final List<ChannelInfo> channelInfo = new ArrayList<ChannelInfo>();
         final List<SendConfirmedPush> confirmed = new ArrayList<SendConfirmedPush>();
         final List<Integer> incompatible = new ArrayList<Integer>();
         final List<String> disconnects = new ArrayList<String>();
@@ -93,6 +97,11 @@ public class ClientTest {
         @Override
         public void onContact(ContactFrame contact) {
             contacts.add(contact);
+        }
+
+        @Override
+        public void onChannelInfo(ChannelInfo channel) {
+            channelInfo.add(channel);
         }
 
         @Override
