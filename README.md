@@ -107,9 +107,7 @@ Contributions are welcome — see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 One thing to know up front: this project requires a signed
 **[Contributor Licence Agreement](CLA.md)**. meshcore-TAK is and will remain GPL-3.0, but some
 organisations cannot ship GPL code, and offering them separate commercial terms is only
-possible if one party holds sufficient rights in the whole work. The CLA keeps that door open
-without taking your work away from you — you keep your copyright, and your contribution stays
-GPL-3.0 regardless.
+possible if one party holds sufficient rights in the whole work.
 
 Security issues: please see **[SECURITY.md](SECURITY.md)** rather than opening a public issue.
 
