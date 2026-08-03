@@ -6,7 +6,8 @@ This file records who owns what, and why. It exists so that a licensing question
 contributor, a commercial licensee, or a diligence review — can be answered from the record
 rather than from memory.
 
-Last audited: **2026-07-31**, against commit `9595d1b` (81 commits, 75 source files).
+Last audited: **2026-08-03**, against commit `2f3f6d2` (75 source files), at the point of
+opening the repository to the public.
 
 ---
 
@@ -14,9 +15,9 @@ Last audited: **2026-07-31**, against commit `9595d1b` (81 commits, 75 source fi
 
 | | Status |
 |---|---|
-| Authorship | **Sole author.** All 81 commits are `gridbasedotnet <info@gridbase.net>` — Jacob Alan Freeman Knight, individually. No outside contributors to date. |
-| Current rights-holder | ⚠️ **Jacob Alan Freeman Knight, personally.** Authorship alone leaves title with the author; no assignment has been signed. |
-| Designated rights-holder | **Castrum Holdings LLC** (WY #2026‑001910467), once `family-planning/drafts/IP-Assignment-Jake-to-Castrum.md` is executed. **Not GRIDBASE** — that is an assumed name of Off-Grid Cyberdeck LLC and cannot hold rights. |
+| Authorship | **Sole author.** All commits to date are `gridbasedotnet <info@gridbase.net>`. No outside contributors. |
+| Rights-holder | **Off-Grid Cyberdeck LLC**, trading as GRIDBASE. This is the party named in every source-file notice and in `CLA.md`. |
+| Note on the trading name | "GRIDBASE" is an assumed name, not a legal person, and cannot itself hold or grant rights. It appears in notices only as `Off-Grid Cyberdeck LLC (d/b/a GRIDBASE)`, never alone. |
 | Third-party runtime dependencies | **None.** `app/build.gradle` declares only `fileTree(dir: 'libs')` — and `app/libs/` does not exist — plus `junit` at `testImplementation` scope, which is not distributed. |
 | Meshtastic ATAK plugin code | **None incorporated.** See below. |
 | ATAK plugin template code | **Present, small, attributed.** See below. |
@@ -114,12 +115,17 @@ they should still be reviewed before a commercial licence is signed.
 
 ## Notice format
 
-Every `.java` file should begin with:
+Every `.java` file begins with:
 
 ```java
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 GRIDBASE <info@gridbase.net>
+// Copyright (C) 2026 Off-Grid Cyberdeck LLC (d/b/a GRIDBASE) <info@gridbase.net>
 ```
+
+Applied to all 74 project-authored files on 2026-08-03. The four files whose structure came
+from the ATAK plugin template but which were substantially rewritten
+(`plugin/MeshCoreLifecycle.java`, `plugin/MeshCoreTool.java`, `MeshCoreMapComponent.java`,
+`MeshCoreDropDownReceiver.java`) carry the same notice plus a derivation line pointing here.
 
 Files retained from the ATAK plugin template should instead read:
 

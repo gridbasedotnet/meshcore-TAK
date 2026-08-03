@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Off-Grid Cyberdeck LLC (d/b/a GRIDBASE) <info@gridbase.net>
+//
+// Structure derived from the ATAK-CIV plugin template (TAK Product Center) and
+// substantially rewritten for this project. See COPYRIGHT.md.
 
 package com.atakmap.android.meshcore;
 

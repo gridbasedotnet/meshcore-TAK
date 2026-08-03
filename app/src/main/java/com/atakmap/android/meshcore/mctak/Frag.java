@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Off-Grid Cyberdeck LLC (d/b/a GRIDBASE) <info@gridbase.net>
+
 package com.atakmap.android.meshcore.mctak;
 
 import com.atakmap.android.meshcore.mctak.MctakParseException.Reason;

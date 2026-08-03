@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LicenseRef-ATAK-CIV-SDK
+// Copyright (C) TAK Product Center. Retained from the ATAK-CIV plugin template.
+// Not covered by the GPL-3.0 grant applying to the rest of this work.
 
 package com.atakmap.android.meshcore.plugin;
 

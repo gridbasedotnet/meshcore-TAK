@@ -1,16 +1,13 @@
 # Contributor Licence Agreement
 
 **Project:** meshcore-TAK
-**Owner:** **Castrum Holdings LLC**, a Wyoming limited liability company (WY filing
-#2026‑001910467), 〈info@gridbase.net〉 — hereafter "the Owner"
+**Owner:** **Off-Grid Cyberdeck LLC**, trading as GRIDBASE, 〈info@gridbase.net〉 —
+hereafter "the Owner"
 
-> ⚠️ **This is not GRIDBASE.** GRIDBASE is an assumed name of Off-Grid Cyberdeck LLC, not a legal
-> person, and cannot hold or grant rights. Castrum Holdings LLC is the designated rights-holder
-> per `Homeserver/family-planning/17_OPERATING_STRUCTURE.md`.
->
-> This agreement is only effective once the **founder IP assignment** (Jacob Alan Freeman Knight →
-> Castrum Holdings LLC) is signed. Until then Castrum holds nothing to license. See
-> `family-planning/drafts/IP-Assignment-Jake-to-Castrum.md`.
+> "GRIDBASE" is the Owner's trading name, not a separate legal person. Rights under this
+> agreement are granted to Off-Grid Cyberdeck LLC. The Owner may assign this agreement, and
+> the rights granted under it, to a successor entity; your Contribution remains available
+> under GPL-3.0 regardless (§2).
 
 ---
 
