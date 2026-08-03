@@ -1,4 +1,19 @@
-# Codemagic CI for meshcore-TAK.
+# Codemagic CI for meshcore-TAK — CURRENTLY DISARMED AND STALE. Read this before trusting it.
+#
+# 🛑 This workflow CANNOT build the shipping configuration. Its SDK matrix below pins 4.6.0.5 /
+#    4.5.1.13, while the tree targets ATAK-CIV 5.6.0 (app/build.gradle). Every 5.x SDK is
+#    tak.gov-only, so the public GitHub releases this workflow fetches do not contain one, and
+#    the auto-trigger has been disarmed since 2026-07-28 for exactly that reason.
+#
+#    Public CI that actually runs is .github/workflows/tests.yml — the codec, engine and
+#    protocol layers carry no Android dependency and test on a plain JDK with no SDK at all.
+#    Full-build verification happens locally and through the tak.gov Third Party Pipeline;
+#    see docs/DEVELOPING.md.
+#
+#    This file is kept because re-arming it is a matter of supplying the 5.x SDK as a Codemagic
+#    secure file and repointing the matrix. Delete it if that is never going to happen.
+#
+# --- original notes below, retained for whoever re-arms it ---
 #
 # Builds the plugin against a MATRIX of ATAK-CIV SDK versions (one APK per API line) —
 # an ATAK plugin only loads into a host whose API version matches, so field reality
