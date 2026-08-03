@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Off-Grid Cyberdeck LLC (d/b/a GRIDBASE) <info@gridbase.net>
 
 package com.atakmap.android.meshcore;
 
@@ -146,8 +148,12 @@ public final class ChatRelay implements CommsLogger {
     /* -------------------------------- relay -------------------------------- */
 
     private void relay(CotEvent msg) {
-        if (msg == null || !COT_TYPE_CHAT.equals(msg.getType()))
+        if (msg == null)
             return;
+        if (!COT_TYPE_CHAT.equals(msg.getType())) {
+            relayObject(msg);
+            return;
+        }
         try {
             CotDetail detail = msg.getDetail();
             if (detail == null)
@@ -231,6 +237,55 @@ public final class ChatRelay implements CommsLogger {
         } catch (Exception e) {
             Log.e(TAG, "failed to relay chat to the mesh", e);
             emit("chat NOT relayed: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /* ---------------------------- generic CoT (§6/§10) ---------------------------- */
+
+    /**
+     * The §10 pre-send tap for everything that is not chat: markers, waypoints, routes,
+     * drawings — whatever the operator chose to send.
+     *
+     * <p>The choice of hook decides the semantics, so it is worth being explicit: this sees
+     * what ATAK <em>transmits</em>, not what the operator <em>draws</em>. A pin dropped and
+     * left alone never reaches here; one the operator sends or shares does. That is the
+     * behaviour we want on a shared ISM band — the alternative, relaying every map edit,
+     * would put a scribble on the air at ~26 s of airtime per repeater hop.
+     *
+     * <p>No filtering here beyond de-duplication. {@link com.atakmap.android.meshcore.engine
+     * .CotOutboundClassifier} owns the policy and is the component with tests behind it;
+     * duplicating its rules here would create two places to be wrong.
+     */
+    private void relayObject(CotEvent msg) {
+        try {
+            String uid = msg.getUID();
+
+            // Anything we injected carries the §9.4 loop marker and must never go back out.
+            // The classifier catches this too — it is repeated here only to avoid paying
+            // XML serialisation for an event that is certain to be dropped.
+            if (uid != null && uid.startsWith("meshcore-"))
+                return;
+
+            // ATAK emits a send once per destination; relay the first and skip the rest.
+            // Keyed on uid + event time so a genuine update to the same marker still goes.
+            String key = uid + "@" + (msg.getTime() != null ? msg.getTime().toString() : "");
+            synchronized (relayed) {
+                if (!relayed.add(key))
+                    return;
+            }
+
+            StringBuilder sb = new StringBuilder();
+            msg.buildXml(sb);
+            byte[] xml = sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+            if (!bridge.sendCot(xml, msg.getType(), uid))
+                return; // classifier drop or engine refusal; both already counted
+
+            emit("mesh tx object " + msg.getType() + " " + uid
+                    + " (" + xml.length + "B pre-compression)");
+        } catch (Exception e) {
+            Log.e(TAG, "failed to relay object to the mesh", e);
+            emit("object NOT relayed: " + e.getClass().getSimpleName());
         }
     }
 

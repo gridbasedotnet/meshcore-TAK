@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Off-Grid Cyberdeck LLC (d/b/a GRIDBASE) <info@gridbase.net>
+//
+// Structure derived from the ATAK-CIV plugin template (TAK Product Center) and
+// substantially rewritten for this project. See COPYRIGHT.md.
 
 package com.atakmap.android.meshcore;
 
@@ -657,6 +662,10 @@ public class MeshCoreDropDownReceiver extends DropDownReceiver implements
 
     @Override
     public void onDisconnected(final String reason) {
+        // Off the posted path deliberately: the engine must stop believing the session is
+        // live immediately, not whenever the UI runnable happens to be drained.
+        if (bridge != null)
+            bridge.onSessionDown();
         post(new Runnable() {
             @Override
             public void run() {

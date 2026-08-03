@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Off-Grid Cyberdeck LLC (d/b/a GRIDBASE) <info@gridbase.net>
 
 package com.atakmap.android.meshcore;
 
@@ -14,8 +16,10 @@ import com.atakmap.android.meshcore.engine.EngineCounter;
 import com.atakmap.android.meshcore.engine.EngineListener;
 import com.atakmap.android.meshcore.engine.FountainTransferEngine;
 import com.atakmap.android.meshcore.engine.LruDedupTables;
+import com.atakmap.android.meshcore.engine.EngineParams;
 import com.atakmap.android.meshcore.engine.MctakEngine;
 import com.atakmap.android.meshcore.engine.PriorityClass;
+import com.atakmap.android.meshcore.engine.SendRequest;
 import com.atakmap.android.meshcore.engine.TokenBucketGovernor;
 import com.atakmap.android.meshcore.mctak.GeoChat;
 import com.atakmap.android.meshcore.mctak.Ident;
@@ -114,6 +118,12 @@ public final class MeshCoreBridge implements EngineListener {
     private long lastAutoPliMillis;
     private AutoPliStatus autoPliStatus;
 
+    /** §5.4 periodic IDENT, every {@link EngineParams#IDENT_PERIOD_MS}. */
+    private ScheduledFuture<?> identTask;
+    /** Callsign in the last IDENT we sent, so a rename can re-announce early (§5.4). */
+    private String lastIdentCallsign;
+    private long lastIdentMillis;
+
     /** Slot the engine is transmitting on, tracked only so sends can be logged usefully. */
     private int channelIdx = CHANNEL_PRIVATE;
 
@@ -167,16 +177,45 @@ public final class MeshCoreBridge implements EngineListener {
 
     public void onReady(SelfInfo self) {
         engine.onReady(self);
+        // Without this the §10 classifier cannot recognise our own SA marker, and ATAK's
+        // routine self-position broadcast would be fountain-coded onto LoRa alongside the
+        // PLI beacon that already carries it — the same fix at many times the airtime.
+        engine.setSelfMarkerUid(selfUid());
+        // The engine rejects sends until it is ready, so the join announce has to happen
+        // here as well as in setChannel — the pane may select a channel either side of the
+        // session coming up, and whichever lands second is the one that can actually send.
+        armIdent();
     }
 
     public void onDatagram(ChannelDataRecv d) {
         engine.onDatagram(d);
     }
 
+    /**
+     * Session lost (link drop, timeout, or local disconnect).
+     *
+     * <p>Distinct from {@link #shutdown()}: this is recoverable. The engine stops believing it
+     * is live — without it {@code ready} stays true through a BLE drop and the engine keeps
+     * accepting sends for a radio that is gone. The periodic IDENT is stood down too, so a
+     * reconnect re-announces via {@link #onReady} rather than the stale timer firing into a
+     * dead transport.
+     */
+    public synchronized void onSessionDown() {
+        engine.onSessionDown();
+        if (identTask != null) {
+            identTask.cancel(false);
+            identTask = null;
+        }
+        // Force the next announce: a reconnect must re-IDENT even inside the 60 s window,
+        // because peers may have aged us out or never heard the first one.
+        lastIdentMillis = 0;
+    }
+
     /** Which channel slot outbound MCTAK traffic uses. */
     public void setChannel(int channelIdx) {
         this.channelIdx = channelIdx;
         engine.setChannel(channelIdx);
+        armIdent();
     }
 
     int engineChannel() {
@@ -294,7 +333,7 @@ public final class MeshCoreBridge implements EngineListener {
             detail.addChild(remarks);
 
             event.setDetail(detail);
-            CotMapComponent.getInternalDispatcher().dispatch(event);
+            dispatchInbound(event);
 
             if (mappedNodes.add(uid))
                 emit("mapped " + describeAdvType(c.type) + " " + callsign
@@ -360,6 +399,10 @@ public final class MeshCoreBridge implements EngineListener {
             @Override
             public void run() {
                 try {
+                    // Cheap rename check: sendIdent() is a no-op unless the operator has
+                    // changed callsign, so a rename propagates on the next beacon rather
+                    // than waiting out the 1800 s IDENT period (§5.4 change trigger).
+                    sendIdent();
                     sendSelfPosition(true);
                 } catch (Throwable t) {
                     // Never let one bad tick kill the repeating task.
@@ -441,10 +484,140 @@ public final class MeshCoreBridge implements EngineListener {
         }
     }
 
+    /**
+     * Put an arbitrary CoT event on the mesh (§6 transfer path, content 0).
+     *
+     * <p>Called from {@link ChatRelay}'s §10 pre-send tap for everything that is not chat.
+     * No filtering happens here on purpose: {@link CotOutboundClassifier} owns that policy
+     * and is the tested component. It drops our own SA marker, the chat family, anything
+     * carrying the §9.4 loop marker, and everything generic when "PLI/chat only" is set.
+     *
+     * <p>Deflation and fragmentation happen inside the engine, so a large event costs this
+     * caller only the classify-and-enqueue. Return is best-effort: the transfer is paced by
+     * the airtime governor and completes long after this returns.
+     *
+     * @return whether the engine accepted the event for transfer
+     */
+    public boolean sendCot(byte[] cotXml, String cotType, String cotUid) {
+        try {
+            return engine.sendCot(cotXml, cotType, cotUid, null).accepted();
+        } catch (Exception e) {
+            Log.e(TAG, "sendCot failed", e);
+            emit("object send failed: " + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /* --------------------------------- IDENT --------------------------------- */
+
+    /** §5.4 {@code app_ver}: implementation version, major×16 + minor. Plugin 1.0. */
+    private static final int APP_VER = (1 << 4);
+
+    /**
+     * Announce who we are on the mesh (§5.4).
+     *
+     * <p>Without this, peers render us as {@code MC-XXXXXXXX} indefinitely: PLI carries no
+     * callsign by design (§5.1 — identity must not be paid for on every position), so a
+     * name only ever arrives in IDENT. Sending one also installs the engine's WHO-reply
+     * template, which is what makes a late joiner's WHO answerable at all — until the first
+     * IDENT is sent, {@code MctakEngine.fireWhoReply} has a null {@code selfIdent} and
+     * returns without transmitting.
+     *
+     * <p>Suppressed within {@code IDENT_REPLY_MIN_SPACING_MS} of the previous send unless the
+     * callsign changed, so the join-triggered announce cannot double up when the session and
+     * the channel selection land together.
+     *
+     * @return whether an IDENT was actually handed to the engine
+     */
+    public synchronized boolean sendIdent() {
+        String callsign = selfCallsign();
+        long now = System.currentTimeMillis();
+        boolean renamed = !callsign.equals(lastIdentCallsign);
+        if (!renamed && lastIdentMillis != 0
+                && now - lastIdentMillis < EngineParams.IDENT_REPLY_MIN_SPACING_MS)
+            return false;
+        try {
+            Ident ident = new Ident(now / 1000L,
+                    SELF_CAPS,
+                    APP_VER,
+                    (Pli.TEAM_UNKNOWN << 4) | Pli.ROLE_UNKNOWN,
+                    callsign,
+                    selfUid());
+            engine.send(SendRequest.ident(ident));
+            lastIdentCallsign = callsign;
+            lastIdentMillis = now;
+            emit("ident sent as " + (callsign.isEmpty() ? "(no callsign)" : callsign));
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "sendIdent failed", e);
+            emit("ident send failed: " + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
+     * Capability bits advertised in IDENT.
+     *
+     * <p>Capability signalling is advisory (§4) — a bit invites peers to send traffic shaped
+     * for it, so a bit set here is a promise that the receive path behind it works.
+     *
+     * <p>{@code FRAG_RX} is set: {@link #onInboundObject} parses a reassembled object and
+     * dispatches it onto the map. {@code ENC} is deliberately not set — {@code setEncKey}
+     * still has no caller, so an OBJENC object would arrive undecryptable and be counted
+     * away, which is worse for the sender than never being offered the option.
+     */
+    private static final int SELF_CAPS = Ident.CAP_FRAG_RX;
+
+    /** ATAK's own callsign; {@link Ident} truncates to §5.4's 16-byte limit. */
+    private static String selfCallsign() {
+        try {
+            MapView mv = MapView.getMapView();
+            if (mv != null) {
+                String cs = mv.getDeviceCallsign();
+                if (cs != null && !cs.isEmpty())
+                    return cs;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "device callsign unavailable", e);
+        }
+        return "";
+    }
+
+    /**
+     * §5.4 "on channel join": announce now, then hold the {@code IDENT_PERIOD}.
+     *
+     * <p>Re-armed on every channel change and on session ready, so switching slots
+     * re-announces under the new key. Cancelling first keeps the two entry points from
+     * stacking two repeating tasks.
+     */
+    private synchronized void armIdent() {
+        if (identTask != null) {
+            identTask.cancel(false);
+            identTask = null;
+        }
+        sendIdent();
+        long periodSeconds = EngineParams.IDENT_PERIOD_MS / 1000L;
+        identTask = timers.scheduleWithFixedDelay(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    sendIdent();
+                } catch (Throwable t) {
+                    // Never let one bad tick kill the repeating task.
+                    Log.e(TAG, "periodic IDENT tick failed", t);
+                }
+            }
+        }, periodSeconds, periodSeconds, TimeUnit.SECONDS);
+    }
+
     public void shutdown() {
         if (autoPliTask != null) {
             autoPliTask.cancel(false);
             autoPliTask = null;
+        }
+        if (identTask != null) {
+            identTask.cancel(false);
+            identTask = null;
         }
         if (chatRelay != null)
             chatRelay.unregister();
@@ -515,7 +688,7 @@ public final class MeshCoreBridge implements EngineListener {
 
             event.setDetail(detail);
 
-            CotMapComponent.getInternalDispatcher().dispatch(event);
+            dispatchInbound(event);
             // After dispatch, so the marker exists for the contact to associate with.
             MeshContacts.register(uid, callsign);
             emit(String.format(Locale.US, "PLI %08X -> map  %.5f, %.5f", sender, lat, lon));
@@ -615,7 +788,7 @@ public final class MeshCoreBridge implements EngineListener {
 
             event.setDetail(detail);
 
-            CotMapComponent.getInternalDispatcher().dispatch(event);
+            dispatchInbound(event);
             emit("chat " + senderCallsign + " [" + convName + "]: " + chat.text);
         } catch (Exception e) {
             Log.e(TAG, "failed to dispatch chat from " + senderUid, e);
@@ -675,7 +848,7 @@ public final class MeshCoreBridge implements EngineListener {
             detail.addChild(chatDetail);
             event.setDetail(detail);
 
-            CotMapComponent.getInternalDispatcher().dispatch(event);
+            dispatchInbound(event);
         } catch (Exception e) {
             Log.e(TAG, "failed to dispatch receipt", e);
         }
@@ -696,10 +869,45 @@ public final class MeshCoreBridge implements EngineListener {
                 + (resolvedUid != null ? " uid " + resolvedUid : ""));
     }
 
+    /**
+     * A reassembled generic transfer object (§6). For content 0 this is CoT XML — the
+     * engine has already verified the object CRC, decrypted it if it was OBJENC, and
+     * inflated it, so what arrives here is the sender's original event.
+     *
+     * <p>The sender is not authenticated (§11.1) — holding the channel key is the whole
+     * of the trust model, exactly as it is for PLI and chat. Malformed XML is dropped
+     * rather than thrown: one bad object must not take down the receive path.
+     */
     @Override
     public void onInboundObject(int contentType, byte[] payload, int sender) {
-        emit("object type " + contentType + " " + (payload != null ? payload.length : 0)
-                + "B from " + String.format(Locale.US, "%08X", sender));
+        String from = String.format(Locale.US, "%08X", sender);
+        int len = (payload != null) ? payload.length : 0;
+
+        if (contentType != Mctak.CONTENT_COT_XML) {
+            // Voice (1) and file (2) are wire-reserved for post-v1; nothing can render them.
+            emit("object content " + contentType + " " + len + "B from " + from
+                    + " — not supported in this release");
+            return;
+        }
+        if (payload == null || len == 0) {
+            emit("empty object from " + from);
+            return;
+        }
+
+        try {
+            CotEvent event = CotEvent.parse(new String(payload, StandardCharsets.UTF_8));
+            if (event == null || !event.isValid()) {
+                emit("object from " + from + " is not valid CoT — dropped");
+                return;
+            }
+            dispatchInbound(event);
+            emit("object " + event.getType() + " " + event.getUID()
+                    + " (" + len + "B) from " + from + " -> map");
+        } catch (Exception e) {
+            Log.e(TAG, "failed to dispatch object from " + from, e);
+            emit("object from " + from + " decode ok, dispatch failed: "
+                    + e.getClass().getSimpleName());
+        }
     }
 
     @Override
@@ -739,6 +947,38 @@ public final class MeshCoreBridge implements EngineListener {
     /* -------------------------------- naming -------------------------------- */
 
     /** Stable map uid for a mesh sender; the chat and the marker must agree on it. */
+    /* ----------------------------- §9.4 loop guard ----------------------------- */
+
+    /**
+     * Detail child stamped on every event this plugin injects, matched by
+     * {@link CotOutboundClassifier}'s first check.
+     *
+     * <p>Load-bearing once the §10 pre-send tap is armed. ATAK re-emits events it holds —
+     * an operator re-sharing a received marker, or SA broadcasting a peer we put on the map
+     * — and those re-emissions reach {@link ChatRelay} as ordinary outbound CoT. Without a
+     * marker distinguishing "we injected this" from "the operator made this", every object
+     * that crosses the mesh comes straight back onto it, multiplied by every node that
+     * received it. That is an airtime cascade across the whole net, not just this node.
+     */
+    private static final String LOOP_MARKER = "__meshcore";
+
+    /**
+     * The single inbound path onto the map: stamp the §9.4 origin marker, then dispatch.
+     *
+     * <p>Every injection goes through here rather than calling the dispatcher directly, so
+     * a new inbound kind cannot forget the marker — the failure it would cause is remote,
+     * delayed, and hard to attribute back to the omission.
+     */
+    private static void dispatchInbound(CotEvent event) {
+        CotDetail detail = event.getDetail();
+        if (detail == null) {
+            detail = new CotDetail("detail");
+            event.setDetail(detail);
+        }
+        detail.addChild(new CotDetail(LOOP_MARKER));
+        CotMapComponent.getInternalDispatcher().dispatch(event);
+    }
+
     private static String meshUid(int sender) {
         return "meshcore-" + String.format(Locale.US, "%08X", sender);
     }
